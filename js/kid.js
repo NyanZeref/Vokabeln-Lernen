@@ -44,8 +44,9 @@ export function renderHome(app) {
         <h1>Hallo${name ? ' ' + esc(name) : ''}! 👋</h1>
         <p class="muted">${s ? `🔥 ${s} ${s === 1 ? 'Tag' : 'Tage'} in Folge geübt` : 'Schön, dass du da bist.'}</p>
       </div>
-      <a class="icon-btn" href="#/eltern" title="Elternbereich" aria-label="Elternbereich">🔒</a>
+      ${data.role === 'child' ? '' : '<a class="btn ghost small" href="#/eltern">‹ Elternbereich</a>'}
     </header>
+    ${preview() ? '<p class="preview-note">👀 Vorschau mit dem Elternkonto: So sieht es Ihr Kind. Übungsergebnisse werden hier nicht gespeichert.</p>' : ''}
 
     ${units.length ? `
     <section>
@@ -155,7 +156,11 @@ function startRound(sel, mode, wordIds = null) {
   else location.hash = '#/lernen';
 }
 
+// Mit dem Elternkonto ist die Lernansicht nur eine Vorschau: nichts speichern.
+const preview = () => data.role === 'parent';
+
 function saveSession(finished = false) {
+  if (preview()) return;
   save('sessions', {
     id: round.id, unit_names: round.unitNames, mode: round.mode, direction: round.dir,
     started_at: round.startedAt, ended_at: nowIso(), total: round.total,
@@ -165,7 +170,7 @@ function saveSession(finished = false) {
 
 function record(item, correct, answer = null) {
   saveSession();
-  save('attempts', {
+  if (!preview()) save('attempts', {
     id: newId(), session_id: round.id, word_id: item.word.id, unit_id: item.word.unit_id,
     mode: item.mode, direction: item.dir, correct, answer: answer ? answer.slice(0, 200) : null,
   });

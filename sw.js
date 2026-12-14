@@ -1,6 +1,6 @@
 // Service Worker: Netzwerk zuerst, bei fehlender Verbindung aus dem Cache.
 // Supabase-Anfragen (Daten) werden nie zwischengespeichert.
-const CACHE = 'vokabeln-v2';
+const CACHE = 'vokabeln-v3';
 const SHELL = [
   './', 'index.html', 'css/style.css', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png',
   'js/main.js', 'js/store.js', 'js/kid.js', 'js/parent.js', 'js/stats.js', 'js/check.js', 'js/util.js', 'js/config.js', 'js/demo.js',

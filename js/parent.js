@@ -1,78 +1,13 @@
 // Elternbereich: Übersicht, Vokabeln verwalten, Import, Einstellungen.
-import { data, save, remove, newId, DEMO, load, logout, resetDemo, flush } from './store.js';
+import { data, save, remove, newId, DEMO, load, logout, resetDemo, flush, currentEmail } from './store.js';
 import { wordStats, isWeak, unitProgress, daily, sessionMs, streak } from './stats.js';
 import { parseVocab, detectFormat, norm } from './check.js';
 import { $, $$, esc, fmtDay, fmtTime, fmtDuration, isoWeek, dialog, toast, weekday } from './util.js';
 
 const MODE_LABEL = { card: 'Karteikarten', mc: 'Multiple Choice', type: 'Eintippen', mix: 'Mix' };
 
-export const parentUnlocked = () =>
-  sessionStorage.getItem('vok-parent-ok') === '1' || localStorage.getItem('vok-parent-device') === '1';
-
 const sortedUnits = () => [...data.units].sort((a, b) => (a.created_at < b.created_at ? 1 : -1));
 const unitName = id => data.units.find(u => u.id === id)?.name ?? '–';
-
-// ---------------------------------------------------------------- PIN
-
-export function renderPin(app, onOk) {
-  const hasPin = !!data.settings.parent_pin;
-  let entry = '';
-  let first = null;
-
-  const draw = (msg = '') => {
-    const title = hasPin ? 'Elternbereich' : first ? 'PIN wiederholen' : 'Eltern-PIN festlegen';
-    const sub = hasPin ? 'Bitte PIN eingeben.' : first ? 'Bitte dieselbe PIN noch einmal eingeben.' : 'Wählen Sie eine 4-stellige PIN, damit nur Eltern hier hineinkommen.';
-    app.innerHTML = `
-      <div class="pin-screen">
-        <a href="#/" class="back">← Zurück zum Lernen</a>
-        <h1>🔒 ${title}</h1>
-        <p class="muted">${sub}</p>
-        <div class="pin-dots">${[0, 1, 2, 3].map(i => `<span class="${i < entry.length ? 'on' : ''}"></span>`).join('')}</div>
-        <p class="error">${esc(msg)}</p>
-        <div class="keypad">
-          ${[1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => `<button data-k="${n}">${n}</button>`).join('')}
-          <span></span><button data-k="0">0</button><button data-k="del" aria-label="Löschen">⌫</button>
-        </div>
-        <label class="check-line"><input type="checkbox" id="device" ${localStorage.getItem('vok-parent-device') === '1' ? 'checked' : ''}>
-          Dies ist mein Gerät (z. B. mein iPhone): PIN hier nicht mehr abfragen und beim Öffnen direkt den Elternbereich zeigen.</label>
-      </div>`;
-    $$('[data-k]', app).forEach(b => b.addEventListener('click', () => press(b.dataset.k)));
-  };
-
-  const press = k => {
-    if (k === 'del') { entry = entry.slice(0, -1); return draw(); }
-    if (entry.length >= 4) return;
-    entry += k;
-    draw();
-    if (entry.length < 4) return;
-    setTimeout(() => {
-      const device = $('#device', app)?.checked;
-      if (hasPin) {
-        if (entry === data.settings.parent_pin) return unlock(device);
-        entry = '';
-        return draw('Falsche PIN.');
-      }
-      if (!first) { first = entry; entry = ''; return draw(); }
-      if (entry !== first) { first = null; entry = ''; return draw('Die PINs waren verschieden. Bitte neu festlegen.'); }
-      save('settings', { parent_pin: entry });
-      unlock(device);
-    }, 150);
-  };
-
-  const unlock = device => {
-    sessionStorage.setItem('vok-parent-ok', '1');
-    if (device) localStorage.setItem('vok-parent-device', '1'); else localStorage.removeItem('vok-parent-device');
-    onOk();
-  };
-
-  const onKey = e => {
-    if (!document.body.contains(app.querySelector('.keypad'))) return document.removeEventListener('keydown', onKey);
-    if (/^\d$/.test(e.key)) press(e.key);
-    if (e.key === 'Backspace') press('del');
-  };
-  document.addEventListener('keydown', onKey);
-  draw();
-}
 
 // ---------------------------------------------------------------- Rahmen
 
@@ -84,7 +19,7 @@ function shell(app, active, inner) {
         <h1>Elternbereich</h1>
         ${DEMO ? '<p class="small demo-note">Demo-Modus: Daten nur auf diesem Gerät</p>' : ''}
       </div>
-      <a class="btn ghost small" href="#/">Lernansicht ›</a>
+      <a class="btn ghost small" href="#/" title="So sieht es das Kind (Ergebnisse werden nicht gespeichert)">Lernansicht ›</a>
     </header>
     <nav class="tabs">${tabs.map(([h, k, i, l]) => `<a href="${h}" class="${k === active ? 'on' : ''}"><span class="ti">${i} </span>${l}</a>`).join('')}</nav>
     <div class="parent-body">${inner}</div>`;
@@ -384,6 +319,7 @@ function renderPreview(app, unit) {
 
 export function renderSettings(app) {
   const s = data.settings;
+  const email = currentEmail();
   shell(app, 'settings', `
     <section class="panel">
       <h2>Lernen</h2>
@@ -394,20 +330,12 @@ export function renderSettings(app) {
       <div class="row end"><button class="btn primary" id="saveS">Speichern</button></div>
     </section>
     <section class="panel">
-      <h2>Zugang</h2>
-      <label class="check-line"><input type="checkbox" id="device" ${localStorage.getItem('vok-parent-device') === '1' ? 'checked' : ''}>
-        Dies ist ein Eltern-Gerät: ohne PIN direkt den Elternbereich öffnen</label>
-      <div class="row wrap">
-        <button class="btn ghost" id="pin">Eltern-PIN ändern</button>
-        <button class="btn ghost" id="lock">Elternbereich sperren</button>
-      </div>
-    </section>
-    <section class="panel">
       <h2>Daten</h2>
       <div class="row wrap">
         <button class="btn ghost" id="reload">↻ Daten neu laden</button>
         ${DEMO ? '<button class="btn danger-ghost" id="reset">Demo-Daten zurücksetzen</button>' : '<button class="btn danger-ghost" id="logout">Abmelden</button>'}
       </div>
+      ${DEMO ? '' : `<p class="muted small">Angemeldet mit dem Elternkonto${email ? ` (${esc(email)})` : ''}. Das Kinderkonto kann nur lernen und nichts ändern.</p>`}
       ${DEMO ? '<p class="muted small">Die App läuft im Demo-Modus. Erst nach der Einrichtung von Supabase werden Daten zwischen den Geräten geteilt.</p>' : ''}
     </section>
   `);
@@ -415,22 +343,6 @@ export function renderSettings(app) {
   $('#saveS', app).addEventListener('click', () => {
     save('settings', { child_name: $('#name', app).value.trim() || null, typo_tolerance: $('#tol', app).checked });
     toast('Gespeichert ✓');
-  });
-  $('#device', app).addEventListener('change', e => {
-    e.target.checked ? localStorage.setItem('vok-parent-device', '1') : localStorage.removeItem('vok-parent-device');
-    toast(e.target.checked ? 'Dieses Gerät öffnet jetzt direkt den Elternbereich.' : 'Auf diesem Gerät wird wieder die PIN abgefragt.');
-  });
-  $('#pin', app).addEventListener('click', async () => {
-    const r = await dialog({ title: 'Neue Eltern-PIN', fields: [{ name: 'pin', label: '4 Ziffern', type: 'password', inputmode: 'numeric' }], ok: 'Speichern' });
-    if (!r) return;
-    if (!/^\d{4}$/.test(r.pin)) return toast('Die PIN muss aus 4 Ziffern bestehen.');
-    save('settings', { parent_pin: r.pin });
-    toast('PIN geändert ✓');
-  });
-  $('#lock', app).addEventListener('click', () => {
-    sessionStorage.removeItem('vok-parent-ok');
-    localStorage.removeItem('vok-parent-device');
-    location.hash = '#/';
   });
   $('#reload', app).addEventListener('click', async () => { await flush(); await load(); toast('Daten neu geladen ✓'); });
   $('#reset', app)?.addEventListener('click', async () => {

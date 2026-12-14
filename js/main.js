@@ -1,6 +1,6 @@
 import * as store from './store.js';
 import { renderHome, renderLearn, inRound } from './kid.js';
-import { parentUnlocked, renderPin, renderOverview, renderUnits, renderUnit, renderImport, renderSettings } from './parent.js';
+import { renderOverview, renderUnits, renderUnit, renderImport, renderSettings } from './parent.js';
 import { $, esc } from './util.js';
 
 const app = document.getElementById('app');
@@ -9,8 +9,10 @@ function route() {
   const parts = (location.hash || '#/').replace(/^#\/?/, '').split('/').filter(Boolean);
   window.scrollTo(0, 0);
   if (parts[0] === 'lernen') return renderLearn(app);
+  if (!store.data.role) return renderNoFamily();
   if (parts[0] === 'eltern') {
-    if (!parentUnlocked()) return renderPin(app, route);
+    // Elternbereich nur für das Elternkonto (die Datenbank verweigert Kindern ohnehin jede Änderung).
+    if (store.data.role === 'child') { location.replace('#/'); return; }
     if (parts[1] === 'vokabeln') return renderUnits(app);
     if (parts[1] === 'bereich' && parts[3] === 'import') return renderImport(app, parts[2]);
     if (parts[1] === 'bereich') return renderUnit(app, parts[2]);
@@ -44,6 +46,20 @@ function renderLogin(msg = '') {
   });
 }
 
+function renderNoFamily() {
+  app.innerHTML = `
+    <div class="login">
+      <p class="huge">👪</p>
+      <h1>Konto noch nicht eingerichtet</h1>
+      <p class="muted">Die Anmeldung hat geklappt, aber dieses Konto (${esc(store.currentEmail())}) ist noch keiner Familie zugeordnet.
+        Bitte im Supabase-Dashboard die Datei <code>supabase/familie-anlegen.sql</code> ausführen.</p>
+      <button class="btn primary wide" id="retry">Erneut versuchen</button>
+      <button class="link" id="out">Abmelden</button>
+    </div>`;
+  $('#retry').addEventListener('click', start);
+  $('#out').addEventListener('click', async () => { await store.logout(); location.reload(); });
+}
+
 function updateStatus() {
   let el = document.getElementById('net');
   if (!el) { el = document.createElement('div'); el.id = 'net'; document.body.appendChild(el); }
@@ -58,7 +74,7 @@ let started = false;
 async function start() {
   app.innerHTML = '<div class="loading">Lade Vokabeln …</div>';
   await store.load();
-  if (!location.hash && localStorage.getItem('vok-parent-device') === '1') location.hash = '#/eltern';
+  if (!location.hash && store.data.role === 'parent') location.replace('#/eltern');
   if (!started) {
     started = true;
     window.addEventListener('hashchange', route);

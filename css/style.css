@@ -267,3 +267,4 @@ button { font: inherit; color: inherit; cursor: pointer; }
   .tabs a { padding: 10px 6px; font-size: .92rem; }
   .tabs .ti { display: none; }
 }
+.preview-note { background: #fef3c7; color: #92400e; border-radius: 12px; padding: 10px 14px; font-size: .9rem; font-weight: 600; }

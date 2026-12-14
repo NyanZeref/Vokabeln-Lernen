@@ -4,14 +4,16 @@
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 import { nowIso, uuid } from './util.js';
 
-export const DEMO = !SUPABASE_URL || !SUPABASE_KEY;
+// Demo-Modus: ohne Zugangsdaten oder mit ?demo in der Adresse (Beispieldaten, nur lokal).
+export const DEMO = !SUPABASE_URL || !SUPABASE_KEY || new URLSearchParams(location.search).has('demo');
 
 const CACHE = 'vok-cache-v1';
 const OUTBOX = 'vok-outbox-v1';
 const DEMOKEY = 'vok-demo-v1';
 const TABLES = ['units', 'words', 'sessions', 'attempts'];
 
-export const data = { units: [], words: [], sessions: [], attempts: [], settings: {} };
+// role: 'parent' | 'child' | null (Konto keiner Familie zugeordnet) | 'demo'
+export const data = { units: [], words: [], sessions: [], attempts: [], settings: {}, role: null };
 
 let sb = null;
 let user = null;
@@ -42,6 +44,8 @@ export async function currentUser() {
   return user;
 }
 
+export const currentEmail = () => user?.email ?? '';
+
 export async function login(email, password) {
   const { data: d, error } = await sb.auth.signInWithPassword({ email, password });
   if (error) throw error;
@@ -50,7 +54,7 @@ export async function login(email, password) {
 
 export async function logout() {
   if (!DEMO) await sb.auth.signOut();
-  for (const k of [CACHE, OUTBOX, 'vok-parent-device']) localStorage.removeItem(k);
+  for (const k of [CACHE, OUTBOX]) localStorage.removeItem(k);
   outbox = [];
 }
 
@@ -71,16 +75,19 @@ export async function load() {
   if (DEMO) {
     const saved = readJson(DEMOKEY, null);
     Object.assign(data, saved || (await import('./demo.js')).demoData());
+    data.role = 'demo';
     writeJson(DEMOKEY, data);
     return;
   }
   try {
     await flush();
-    const [units, words, sessions, attempts, settings] = await Promise.all([
+    const one = q => q.then(r => { if (r.error) throw r.error; return r.data[0] || null; });
+    const [units, words, sessions, attempts, settings, member] = await Promise.all([
       ...TABLES.map(fetchAll),
-      sb.from('settings').select('*').then(r => { if (r.error) throw r.error; return r.data[0] || {}; }),
+      one(sb.from('family_settings').select('*')),
+      one(sb.from('family_members').select('role').eq('user_id', user.id)),
     ]);
-    Object.assign(data, { units, words, sessions, attempts, settings });
+    Object.assign(data, { units, words, sessions, attempts, settings: settings || {}, role: member?.role ?? null });
     for (const op of outbox) applyLocal(op);
     setOffline(false);
     writeJson(CACHE, data);
@@ -100,8 +107,9 @@ function setOffline(v) {
 /** Neue oder geänderte Zeilen speichern (ganze Zeilen, mit id). */
 export function save(table, rows) {
   rows = (Array.isArray(rows) ? rows : [rows]).map(r => ({ created_at: nowIso(), ...r }));
-  if (table === 'settings') rows = [{ ...data.settings, ...rows[0], owner: user?.id }];
-  queue({ t: 'upsert', table, rows });
+  if (table === 'settings') rows = [{ ...data.settings, ...rows[0] }];
+  // Antworten werden nur hinzugefügt (die Datenbank erlaubt dort kein Ändern).
+  queue({ t: table === 'attempts' ? 'insert' : 'upsert', table, rows });
 }
 
 export function remove(table, id) {
@@ -134,7 +142,7 @@ function applyLocal(op) {
     if (op.t === 'upsert') data.settings = { ...data.settings, ...op.rows[0] };
     return;
   }
-  if (op.t === 'upsert') {
+  if (op.t === 'upsert' || op.t === 'insert') {
     const list = data[op.table];
     for (const r of op.rows) {
       const i = list.findIndex(x => x.id === r.id);
@@ -161,10 +169,10 @@ export async function flush() {
       op.sent = true;
       let error;
       try {
-        const q = sb.from(op.table);
-        const res = op.t === 'upsert'
-          ? await q.upsert(op.rows.map(({ sent, ...r }) => r))
-          : await q.delete().eq('id', op.id);
+        const q = sb.from(op.table === 'settings' ? 'family_settings' : op.table);
+        const res = op.t === 'delete' ? await q.delete().eq('id', op.id)
+          : op.t === 'insert' ? await q.insert(op.rows)
+          : await q.upsert(op.rows);
         error = res.error;
       } catch (e) { error = e; }
       if (error) {
