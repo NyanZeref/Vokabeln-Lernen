@@ -1,7 +1,7 @@
 // Service Worker: Netzwerk zuerst (immer neueste Version), ohne Netz aus dem Cache.
 // Daten-Anfragen an Supabase werden nie zwischengespeichert.
 // VERSION bei jeder Änderung erhöhen (tools/bump-version.mjs), damit Geräte das Update bemerken.
-const VERSION = '2026.12.14-2';
+const VERSION = '2026.12.14-3';
 const CACHE = 'vokabeln-' + VERSION;
 const SHELL = [
   './', 'index.html', 'css/style.css', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png',

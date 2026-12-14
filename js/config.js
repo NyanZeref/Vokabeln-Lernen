@@ -15,4 +15,4 @@ export const OPERATOR = {
 };
 
 // Serverstandort der Datenbank (Supabase → Project Settings → General → Region).
-export const DATA_REGION = '';   // z. B. 'EU (Frankfurt am Main)'
+export const DATA_REGION = 'EU (Irland, Region eu-west-1)';
