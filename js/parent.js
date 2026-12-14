@@ -2,6 +2,7 @@
 import { data, save, remove, newId, DEMO, load, logout, resetDemo, flush, currentEmail } from './store.js';
 import { wordStats, isWeak, unitProgress, daily, sessionMs, streak } from './stats.js';
 import { parseVocab, detectFormat, norm } from './check.js';
+import { passwordDialog, logoutDialog } from './account.js';
 import { $, $$, esc, fmtDay, fmtTime, fmtDuration, isoWeek, dialog, toast, weekday } from './util.js';
 
 const MODE_LABEL = { card: 'Karteikarten', mc: 'Multiple Choice', type: 'Eintippen', mix: 'Mix' };
@@ -329,13 +330,21 @@ export function renderSettings(app) {
         Kleine Tippfehler beim Eintippen als richtig werten (das Kind sieht trotzdem die richtige Schreibweise)</label>
       <div class="row end"><button class="btn primary" id="saveS">Speichern</button></div>
     </section>
+    ${DEMO ? '' : `<section class="panel">
+      <h2>Konto</h2>
+      <p class="muted">Angemeldet als <strong>${esc(email)}</strong> (Elternkonto)</p>
+      <div class="row wrap">
+        <button class="btn ghost" id="pw">🔑 Passwort ändern</button>
+        <button class="btn danger-ghost" id="logout">Abmelden</button>
+      </div>
+      <p class="muted small">Das Kinderkonto kann nur lernen und nichts ändern. Sein Passwort lässt sich am Gerät des Kindes ändern (unten in der Lernansicht).</p>
+    </section>`}
     <section class="panel">
       <h2>Daten</h2>
       <div class="row wrap">
         <button class="btn ghost" id="reload">↻ Daten neu laden</button>
-        ${DEMO ? '<button class="btn danger-ghost" id="reset">Demo-Daten zurücksetzen</button>' : '<button class="btn danger-ghost" id="logout">Abmelden</button>'}
+        ${DEMO ? '<button class="btn danger-ghost" id="reset">Demo-Daten zurücksetzen</button>' : ''}
       </div>
-      ${DEMO ? '' : `<p class="muted small">Angemeldet mit dem Elternkonto${email ? ` (${esc(email)})` : ''}. Das Kinderkonto kann nur lernen und nichts ändern.</p>`}
       ${DEMO ? '<p class="muted small">Die App läuft im Demo-Modus. Erst nach der Einrichtung von Supabase werden Daten zwischen den Geräten geteilt.</p>' : ''}
     </section>
   `);
@@ -350,9 +359,6 @@ export function renderSettings(app) {
       resetDemo(); await load(); location.hash = '#/eltern';
     }
   });
-  $('#logout', app)?.addEventListener('click', async () => {
-    if (await dialog({ title: 'Abmelden?', text: 'Auf diesem Gerät muss danach neu angemeldet werden.', ok: 'Abmelden', danger: true })) {
-      await logout(); location.reload();
-    }
-  });
+  $('#logout', app)?.addEventListener('click', logoutDialog);
+  $('#pw', app)?.addEventListener('click', passwordDialog);
 }

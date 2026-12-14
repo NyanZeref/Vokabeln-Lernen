@@ -2,6 +2,8 @@
 import { data, save, newId } from './store.js';
 import { wordStats, isWeak, isKnown, unitProgress, weakWords, streak } from './stats.js';
 import { checkAnswer } from './check.js';
+import { passwordDialog, logoutDialog } from './account.js';
+import { currentEmail, DEMO } from './store.js';
 import { $, $$, esc, shuffle, pick, nowIso, speak, fmtDuration, dialog } from './util.js';
 
 const MODES = {
@@ -92,7 +94,15 @@ export function renderHome(app) {
       <h2>Noch keine Vokabeln da</h2>
       <p class="muted">Sobald neue Vokabeln eingetragen sind, kannst du hier loslegen.</p>
     </section>`}
+    ${data.role === 'child' && !DEMO ? `
+    <footer class="account-foot">
+      <span>${esc(currentEmail())}</span>
+      <button class="link" id="pw">Passwort ändern</button>
+      <button class="link" id="out">Abmelden</button>
+    </footer>` : ''}
   `;
+  $('#pw', app)?.addEventListener('click', passwordDialog);
+  $('#out', app)?.addEventListener('click', logoutDialog);
 
   $$('[data-unit]', app).forEach(b => b.addEventListener('click', () => {
     const id = b.dataset.unit;

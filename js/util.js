@@ -92,8 +92,10 @@ export function toast(msg, ms = 2600) {
 /**
  * Einfacher Dialog. fields: [{name, label, value, type}] → Promise<Objekt|null>.
  * Ohne fields: Bestätigungsdialog → Promise<true|null>.
+ * onSubmit(values): optional, async; gibt einen Fehlertext zurück, bleibt der Dialog offen.
+ * username: optional, unsichtbares Feld, damit Passwort-Manager (iPhone, Android) das Konto zuordnen.
  */
-export function dialog({ title, text = '', fields = [], ok = 'OK', cancel = 'Abbrechen', danger = false }) {
+export function dialog({ title, text = '', fields = [], ok = 'OK', cancel = 'Abbrechen', danger = false, onSubmit = null, username = null }) {
   return new Promise(resolve => {
     const wrap = document.createElement('div');
     wrap.className = 'overlay';
@@ -101,11 +103,14 @@ export function dialog({ title, text = '', fields = [], ok = 'OK', cancel = 'Abb
       <form class="dialog" role="dialog" aria-modal="true">
         <h3>${esc(title)}</h3>
         ${text ? `<p>${esc(text)}</p>` : ''}
+        ${username ? `<input type="email" name="username" autocomplete="username" value="${esc(username)}" hidden readonly>` : ''}
         ${fields.map(f => `
           <label class="field"><span>${esc(f.label)}</span>
             <input name="${esc(f.name)}" type="${f.type || 'text'}" value="${esc(f.value ?? '')}"
-              autocomplete="off" autocapitalize="off" spellcheck="false" ${f.inputmode ? `inputmode="${f.inputmode}"` : ''}>
+              autocomplete="${f.autocomplete || 'off'}" autocapitalize="off" autocorrect="off" spellcheck="false" ${f.inputmode ? `inputmode="${f.inputmode}"` : ''}>
           </label>`).join('')}
+        ${fields.some(f => f.type === 'password') ? '<label class="check-line"><input type="checkbox" data-show> Passwörter anzeigen</label>' : ''}
+        <p class="error" data-error></p>
         <div class="row end">
           ${cancel ? `<button type="button" class="btn ghost" data-cancel>${esc(cancel)}</button>` : ''}
           <button type="submit" class="btn ${danger ? 'danger' : 'primary'}">${esc(ok)}</button>
@@ -114,12 +119,25 @@ export function dialog({ title, text = '', fields = [], ok = 'OK', cancel = 'Abb
     document.body.appendChild(wrap);
     const form = wrap.querySelector('form');
     const close = val => { wrap.remove(); resolve(val); };
-    form.addEventListener('submit', e => {
+    form.addEventListener('submit', async e => {
       e.preventDefault();
       if (!fields.length) return close(true);
       const out = {};
-      for (const f of fields) out[f.name] = form.elements[f.name].value.trim();
+      for (const f of fields) {
+        const v = form.elements[f.name].value;
+        out[f.name] = f.type === 'password' ? v : v.trim();
+      }
+      if (onSubmit) {
+        const btn = form.querySelector('[type=submit]');
+        btn.disabled = true;
+        const err = await onSubmit(out);
+        btn.disabled = false;
+        if (err) { form.querySelector('[data-error]').textContent = err; return; }
+      }
       close(out);
+    });
+    form.querySelector('[data-show]')?.addEventListener('change', e => {
+      form.querySelectorAll('input[data-pw], input[type=password]').forEach(i => { i.dataset.pw = '1'; i.type = e.target.checked ? 'text' : 'password'; });
     });
     wrap.querySelector('[data-cancel]')?.addEventListener('click', () => close(null));
     wrap.addEventListener('click', e => { if (e.target === wrap) close(null); });

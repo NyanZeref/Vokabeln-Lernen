@@ -46,6 +46,17 @@ export async function currentUser() {
 
 export const currentEmail = () => user?.email ?? '';
 
+/** Eigenes Passwort ändern (aktuelles Passwort wird zur Sicherheit geprüft). */
+export async function changePassword(current, next) {
+  const { error: wrong } = await sb.auth.signInWithPassword({ email: user.email, password: current });
+  if (wrong) throw new Error(/invalid/i.test(wrong.message) ? 'Das aktuelle Passwort stimmt nicht.' : wrong.message);
+  const { error } = await sb.auth.updateUser({ password: next });
+  if (!error) return;
+  if (/different/i.test(error.message)) throw new Error('Das neue Passwort muss sich vom alten unterscheiden.');
+  if (/weak|short|at least/i.test(error.message)) throw new Error('Das neue Passwort ist zu schwach. Bitte länger wählen.');
+  throw error;
+}
+
 export async function login(email, password) {
   const { data: d, error } = await sb.auth.signInWithPassword({ email, password });
   if (error) throw error;
