@@ -32,7 +32,16 @@ const writeJson = (key, val) => localStorage.setItem(key, JSON.stringify(val));
 
 export async function init() {
   if (DEMO) return;
-  const { createClient } = await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm');
+  // Bibliothek liegt im Projekt (vendor/), damit nichts von fremden Servern geladen wird.
+  if (!window.supabase) {
+    await new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = 'vendor/supabase.js';
+      s.onload = resolve; s.onerror = reject;
+      document.head.appendChild(s);
+    });
+  }
+  const { createClient } = window.supabase;
   sb = createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: true, autoRefreshToken: true } });
   window.addEventListener('online', () => flush());
 }
@@ -198,6 +207,26 @@ export async function flush() {
     flushing = false;
     emitStatus();
   }
+}
+
+/** Löscht Lernergebnisse (all=false) oder alle Daten der Familie (all=true). Nur Eltern. */
+export async function wipe(all) {
+  if (DEMO) {
+    Object.assign(data, { sessions: [], attempts: [] }, all ? { units: [], words: [], settings: {} } : {});
+    writeJson(DEMOKEY, data);
+    return;
+  }
+  if (!navigator.onLine) throw new Error('Dafür wird eine Internetverbindung gebraucht.');
+  await flush();
+  const NONE = '00000000-0000-0000-0000-000000000000';
+  const del = async (table, col = 'id') => {
+    const { error } = await sb.from(table).delete().neq(col, NONE);
+    if (error) throw error;
+  };
+  await del('attempts');
+  await del('sessions');
+  if (all) { await del('units'); await del('family_settings', 'family_id'); }
+  await load();
 }
 
 export function resetDemo() {

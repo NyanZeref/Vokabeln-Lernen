@@ -1,8 +1,12 @@
 // Elternbereich: Übersicht, Vokabeln verwalten, Import, Einstellungen.
-import { data, save, remove, newId, DEMO, load, logout, resetDemo, flush, currentEmail } from './store.js';
+import { data, save, remove, newId, DEMO, load, resetDemo, flush, currentEmail, wipe } from './store.js';
+import { icon } from './icons.js';
+import { OPERATOR } from './config.js';
+import { VERSION } from './version.js';
 import { wordStats, isWeak, unitProgress, daily, sessionMs, streak } from './stats.js';
 import { parseVocab, detectFormat, norm } from './check.js';
 import { passwordDialog, logoutDialog } from './account.js';
+import { hasOperator } from './privacy.js';
 import { $, $$, esc, fmtDay, fmtTime, fmtDuration, isoWeek, dialog, toast, weekday } from './util.js';
 
 const MODE_LABEL = { card: 'Karteikarten', mc: 'Multiple Choice', type: 'Eintippen', mix: 'Mix' };
@@ -13,17 +17,18 @@ const unitName = id => data.units.find(u => u.id === id)?.name ?? '–';
 // ---------------------------------------------------------------- Rahmen
 
 function shell(app, active, inner) {
-  const tabs = [['#/eltern', 'overview', '📊', 'Übersicht'], ['#/eltern/vokabeln', 'words', '📚', 'Vokabeln'], ['#/eltern/einstellungen', 'settings', '⚙️', 'Einstellungen']];
+  const tabs = [['#/eltern', 'overview', 'chart', 'Übersicht'], ['#/eltern/vokabeln', 'words', 'book', 'Vokabeln'], ['#/eltern/einstellungen', 'settings', 'sliders', 'Einstellungen']];
   app.innerHTML = `
-    <header class="top parent-top">
-      <div>
-        <h1>Elternbereich</h1>
-        ${DEMO ? '<p class="small demo-note">Demo-Modus: Daten nur auf diesem Gerät</p>' : ''}
-      </div>
-      <a class="btn ghost small" href="#/" title="So sieht es das Kind (Ergebnisse werden nicht gespeichert)">Lernansicht ›</a>
-    </header>
-    <nav class="tabs">${tabs.map(([h, k, i, l]) => `<a href="${h}" class="${k === active ? 'on' : ''}"><span class="ti">${i} </span>${l}</a>`).join('')}</nav>
-    <div class="parent-body">${inner}</div>`;
+    <div class="parent">
+      <header class="p-head">
+        <span class="brand dark"><img src="icons/icon.svg" alt=""> Vokabeln</span>
+        <a class="chip-btn light" href="#/" title="So sieht es das Kind (Ergebnisse werden nicht gespeichert)">Lernansicht ${icon('arrow')}</a>
+      </header>
+      <h1 class="p-title">Elternbereich</h1>
+      ${DEMO ? `<p class="note">${icon('info')} Demo-Modus: Beispieldaten, nur auf diesem Gerät gespeichert.</p>` : ''}
+      <nav class="tabs">${tabs.map(([h, k, i, l]) => `<a href="${h}" class="${k === active ? 'on' : ''}">${icon(i)}<span>${l}</span></a>`).join('')}</nav>
+      <div class="parent-body">${inner}</div>
+    </div>`;
 }
 
 // ---------------------------------------------------------------- Übersicht
@@ -49,10 +54,10 @@ export function renderOverview(app) {
 
   shell(app, 'overview', `
     <div class="kpis">
-      <div class="kpi"><span>Zuletzt geübt</span><strong>${lastAtt ? `${fmtDay(lastAtt)}, ${fmtTime(lastAtt)}` : 'noch nie'}</strong>${st > 1 ? `<em>🔥 ${st} Tage in Folge</em>` : ''}</div>
-      <div class="kpi"><span>Letzte 7 Tage</span><strong>an ${weekDays} ${weekDays === 1 ? 'Tag' : 'Tagen'}</strong><em>${fmtDuration(weekMs)} insgesamt</em></div>
-      <div class="kpi"><span>Antworten (7 Tage)</span><strong>${weekC + weekW}</strong><em>${weekC} richtig · ${weekW} falsch</em></div>
-      <div class="kpi"><span>Fehlerquote (7 Tage)</span><strong>${rate === null ? '–' : rate + ' %'}</strong><em>${rate === null ? 'noch keine Antworten' : rate <= 15 ? 'sehr gut' : rate <= 35 ? 'in Ordnung' : 'braucht noch Übung'}</em></div>
+      <div class="kpi"><span class="k-ico c1">${icon('clock')}</span><div><span>Zuletzt geübt</span><strong>${lastAtt ? `${fmtDay(lastAtt)}, ${fmtTime(lastAtt)}` : 'noch nie'}</strong><em>${st > 1 ? `${st} Tage in Folge` : '&nbsp;'}</em></div></div>
+      <div class="kpi"><span class="k-ico c2">${icon('flame')}</span><div><span>Letzte 7 Tage</span><strong>an ${weekDays} ${weekDays === 1 ? 'Tag' : 'Tagen'}</strong><em>${fmtDuration(weekMs)} insgesamt</em></div></div>
+      <div class="kpi"><span class="k-ico c3">${icon('check')}</span><div><span>Antworten (7 Tage)</span><strong>${weekC + weekW}</strong><em>${weekC} richtig · ${weekW} falsch</em></div></div>
+      <div class="kpi"><span class="k-ico c4">${icon('target')}</span><div><span>Fehlerquote (7 Tage)</span><strong>${rate === null ? '–' : rate + ' %'}</strong><em>${rate === null ? 'noch keine Antworten' : rate <= 15 ? 'sehr gut' : rate <= 35 ? 'in Ordnung' : 'braucht noch Übung'}</em></div></div>
     </div>
 
     <section class="panel">
@@ -107,7 +112,7 @@ export function renderOverview(app) {
         }).join('')}</tbody>
       </table>` : '<p class="muted">Noch keine Lerneinheiten.</p>'}
     </section>
-    <button class="link" id="reload">↻ Aktualisieren</button>
+    <button class="link" id="reload">${icon('refresh')} Aktualisieren</button>
   `);
 
   $$('.chart .col', app).forEach(c => {
@@ -129,17 +134,17 @@ export function renderUnits(app) {
   shell(app, 'words', `
     <div class="row between">
       <p class="muted">Jede Woche ein eigener Bereich – so kann einzeln oder zusammen gelernt werden.</p>
-      <button class="btn primary" id="new">+ Neuer Bereich</button>
+      <button class="btn primary" id="new">${icon('plus')} Neuer Bereich</button>
     </div>
     ${units.length ? `<div class="list">${units.map(u => {
       const p = unitProgress(u.id, stats);
       const atts = data.attempts.filter(a => a.unit_id === u.id);
       const wrong = atts.filter(a => !a.correct).length;
       return `
-      <a class="list-item" href="#/eltern/bereich/${u.id}">
+      <a class="list-item" href="#/eltern/bereich/${u.id}"><span class="u-ico small">${icon('book')}</span>
         <div><strong>${esc(u.name)}</strong>
         <div class="muted small">${p.total} Wörter · ${p.known} sitzen · ${atts.length ? `${atts.length} Antworten, ${Math.round((wrong / atts.length) * 100)} % falsch` : 'noch nicht geübt'}</div></div>
-        <span class="chev">›</span>
+        <span class="chev">${icon('arrow')}</span>
       </a>`;
     }).join('')}</div>` : `
     <div class="empty"><p class="big">📚</p><p>Noch keine Bereiche. Legen Sie den ersten an, z. B. für die Vokabeln dieser Woche.</p></div>`}
@@ -160,10 +165,10 @@ export function renderUnit(app, id) {
   const words = data.words.filter(w => w.unit_id === id).sort((a, b) => (a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : 0));
 
   shell(app, 'words', `
-    <a href="#/eltern/vokabeln" class="back">← Alle Bereiche</a>
+    <a href="#/eltern/vokabeln" class="back">${icon('back')} Alle Bereiche</a>
     <div class="row between">
-      <h2 class="unit-title">${esc(unit.name)} <button class="icon-btn small" id="rename" aria-label="Umbenennen">✎</button></h2>
-      <a class="btn primary" href="#/eltern/bereich/${id}/import">+ Vokabeln hinzufügen</a>
+      <h2 class="unit-title">${esc(unit.name)} <button class="icon-btn small" id="rename" aria-label="Umbenennen">${icon('edit')}</button></h2>
+      <a class="btn primary" href="#/eltern/bereich/${id}/import">${icon('plus')} Vokabeln hinzufügen</a>
     </div>
     ${words.length ? `
     <table class="tbl words">
@@ -173,11 +178,11 @@ export function renderUnit(app, id) {
         return `<tr>
           <td>${esc(w.en)}</td><td>${esc(w.de)}</td>
           <td class="num small">${s ? `${s.total - s.wrong}/${s.total} richtig${isWeak(s) ? ' ⚠️' : ''}` : '<span class="muted">–</span>'}</td>
-          <td class="actions"><button class="icon-btn small" data-edit="${w.id}" aria-label="Bearbeiten">✎</button><button class="icon-btn small" data-del="${w.id}" aria-label="Löschen">🗑</button></td>
+          <td class="actions"><button class="icon-btn small" data-edit="${w.id}" aria-label="Bearbeiten">${icon('edit')}</button><button class="icon-btn small" data-del="${w.id}" aria-label="Löschen">${icon('trash')}</button></td>
         </tr>`;
       }).join('')}</tbody>
     </table>` : '<div class="empty"><p>Noch keine Vokabeln in diesem Bereich.</p></div>'}
-    <div class="danger-zone"><button class="btn danger-ghost" id="delUnit">Bereich löschen</button></div>
+    <div class="danger-zone"><button class="btn danger-ghost" id="delUnit">${icon('trash')} Bereich löschen</button></div>
   `);
 
   $('#rename', app).addEventListener('click', async () => {
@@ -214,10 +219,10 @@ export function renderImport(app, id) {
   if (imp.rows) return renderPreview(app, unit);
 
   shell(app, 'words', `
-    <a href="#/eltern/bereich/${id}" class="back">← ${esc(unit.name)}</a>
+    <a href="#/eltern/bereich/${id}" class="back">${icon('back')} ${esc(unit.name)}</a>
     <h2>Vokabeln hinzufügen</h2>
     <details class="howto" ${data.words.length ? '' : 'open'}>
-      <summary>📷 So übernehmen Sie Vokabeln von einem Foto (iPhone)</summary>
+      <summary>${icon('camera')} So übernehmen Sie Vokabeln von einem Foto</summary>
       <ol>
         <li>Die Vokabelliste (Buch oder Arbeitsblatt) mit der Kamera fotografieren.</li>
         <li>Das Foto in der Fotos-App öffnen und kurz warten, bis unten rechts das Text-Symbol erscheint.</li>
@@ -260,12 +265,12 @@ export function renderImport(app, id) {
 function renderPreview(app, unit) {
   const existing = new Set(data.words.filter(w => w.unit_id === unit.id).map(w => norm(w.en)));
   shell(app, 'words', `
-    <a href="#" class="back" id="backEdit">← Text bearbeiten</a>
+    <a href="#" class="back" id="backEdit">${icon('back')} Text bearbeiten</a>
     <h2>Vorschau: ${esc(unit.name)}</h2>
     <p class="muted">Bitte kurz prüfen. Sie können jedes Feld direkt korrigieren. Rote Zeilen sind unvollständig.</p>
     <div class="row wrap">
-      <button class="btn ghost small" id="swap">⇄ Englisch/Deutsch tauschen</button>
-      <button class="btn ghost small" id="add">+ Zeile</button>
+      <button class="btn ghost small" id="swap">${icon('swap')} Englisch/Deutsch tauschen</button>
+      <button class="btn ghost small" id="add">${icon('plus')} Zeile</button>
     </div>
     <div class="preview">
       <div class="prev-head"><span>Englisch</span><span>Deutsch</span><span></span></div>
@@ -327,26 +332,34 @@ export function renderSettings(app) {
       <label class="field"><span>Vorname des Kindes (für die Begrüßung, optional)</span>
         <input id="name" value="${esc(s.child_name || '')}" autocomplete="off"></label>
       <label class="check-line"><input type="checkbox" id="tol" ${s.typo_tolerance !== false ? 'checked' : ''}>
-        Kleine Tippfehler beim Eintippen als richtig werten (das Kind sieht trotzdem die richtige Schreibweise)</label>
+        Kleine Tippfehler beim Schreiben als richtig werten (das Kind sieht trotzdem die richtige Schreibweise)</label>
       <div class="row end"><button class="btn primary" id="saveS">Speichern</button></div>
     </section>
     ${DEMO ? '' : `<section class="panel">
       <h2>Konto</h2>
       <p class="muted">Angemeldet als <strong>${esc(email)}</strong> (Elternkonto)</p>
       <div class="row wrap">
-        <button class="btn ghost" id="pw">🔑 Passwort ändern</button>
-        <button class="btn danger-ghost" id="logout">Abmelden</button>
+        <button class="btn ghost" id="pw">${icon('key')} Passwort ändern</button>
+        <button class="btn danger-ghost" id="logout">${icon('logout')} Abmelden</button>
       </div>
       <p class="muted small">Das Kinderkonto kann nur lernen und nichts ändern. Sein Passwort lässt sich am Gerät des Kindes ändern (unten in der Lernansicht).</p>
     </section>`}
     <section class="panel">
-      <h2>Daten</h2>
+      <h2>Datenschutz & Daten</h2>
+      <p class="muted small">Sie haben jederzeit das Recht, Ihre Daten einzusehen, mitzunehmen und löschen zu lassen.</p>
       <div class="row wrap">
-        <button class="btn ghost" id="reload">↻ Daten neu laden</button>
-        ${DEMO ? '<button class="btn danger-ghost" id="reset">Demo-Daten zurücksetzen</button>' : ''}
+        <a class="btn ghost" href="#/datenschutz">${icon('shield')} Datenschutzerklärung</a>
+        <button class="btn ghost" id="export">${icon('download')} Alle Daten herunterladen</button>
+        <button class="btn ghost" id="reload">${icon('refresh')} Daten neu laden</button>
       </div>
-      ${DEMO ? '<p class="muted small">Die App läuft im Demo-Modus. Erst nach der Einrichtung von Supabase werden Daten zwischen den Geräten geteilt.</p>' : ''}
+      <div class="row wrap">
+        <button class="btn danger-ghost" id="wipeResults">${icon('trash')} Lernergebnisse löschen</button>
+        <button class="btn danger-ghost" id="wipeAll">${icon('trash')} Alle Daten der Familie löschen</button>
+      </div>
+      <p class="muted small">Die Konten selbst (E-Mail und Passwort) löscht der Betreiber auf Anfrage${hasOperator() ? `: <a href="mailto:${esc(OPERATOR.email)}">${esc(OPERATOR.email)}</a>` : ''}.</p>
+      ${DEMO ? '<p class="muted small">Die App läuft im Demo-Modus. Erst nach der Anmeldung werden Daten zwischen den Geräten geteilt.</p><div class="row"><button class="btn ghost" id="reset">Demo-Daten zurücksetzen</button></div>' : ''}
     </section>
+    <p class="version">Version ${VERSION}</p>
   `);
 
   $('#saveS', app).addEventListener('click', () => {
@@ -354,6 +367,30 @@ export function renderSettings(app) {
     toast('Gespeichert ✓');
   });
   $('#reload', app).addEventListener('click', async () => { await flush(); await load(); toast('Daten neu geladen ✓'); });
+  $('#export', app).addEventListener('click', () => {
+    const { units, words, sessions, attempts, settings } = data;
+    const blob = new Blob([JSON.stringify({ exportiert_am: new Date().toISOString(), konto: email || 'demo', bereiche: units, vokabeln: words, lerneinheiten: sessions, antworten: attempts, einstellungen: settings }, null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `vokabeln-daten-${new Date().toISOString().slice(0, 10)}.json`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  });
+  const doWipe = async (all) => {
+    const ok = await dialog({
+      title: all ? 'Alle Daten löschen?' : 'Lernergebnisse löschen?',
+      text: all ? 'Alle Bereiche, Vokabeln, Lernergebnisse und Einstellungen der Familie werden endgültig gelöscht. Die Konten bleiben bestehen.'
+        : 'Alle Antworten und Lerneinheiten werden endgültig gelöscht. Bereiche und Vokabeln bleiben erhalten.',
+      fields: [{ name: 'confirm', label: 'Zur Bestätigung LÖSCHEN eintippen' }],
+      ok: 'Endgültig löschen', danger: true,
+      onSubmit: v => (v.confirm.toUpperCase() === 'LÖSCHEN' ? null : 'Bitte genau LÖSCHEN eintippen.'),
+    });
+    if (!ok) return;
+    try { await wipe(all); toast('Gelöscht ✓'); location.hash = '#/eltern'; }
+    catch (e) { dialog({ title: 'Löschen fehlgeschlagen', text: e.message, cancel: null }); }
+  };
+  $('#wipeResults', app).addEventListener('click', () => doWipe(false));
+  $('#wipeAll', app).addEventListener('click', () => doWipe(true));
   $('#reset', app)?.addEventListener('click', async () => {
     if (await dialog({ title: 'Demo zurücksetzen?', text: 'Alle Demo-Daten auf diesem Gerät werden neu erzeugt.', ok: 'Zurücksetzen', danger: true })) {
       resetDemo(); await load(); location.hash = '#/eltern';
@@ -362,3 +399,6 @@ export function renderSettings(app) {
   $('#logout', app)?.addEventListener('click', logoutDialog);
   $('#pw', app)?.addEventListener('click', passwordDialog);
 }
+
+/** Ungespeicherter Import in Arbeit? (Dann kein automatisches Neuladen.) */
+export const hasUnsavedWork = () => !!(imp.text.trim() || imp.rows);

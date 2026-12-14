@@ -1,30 +1,44 @@
 // Lernansicht für das Kind: Bereiche wählen, üben, Ergebnis.
-import { data, save, newId } from './store.js';
-import { wordStats, isWeak, isKnown, unitProgress, weakWords, streak } from './stats.js';
+import { data, save, newId, currentEmail, DEMO } from './store.js';
+import { wordStats, isWeak, isKnown, unitProgress, weakWords, streak, todayCount, DAILY_GOAL } from './stats.js';
 import { checkAnswer } from './check.js';
 import { passwordDialog, logoutDialog } from './account.js';
-import { currentEmail, DEMO } from './store.js';
+import { icon } from './icons.js';
+import { tone, vibrate, confetti, soundOn, setSound } from './fx.js';
 import { $, $$, esc, shuffle, pick, nowIso, speak, fmtDuration, dialog } from './util.js';
 
 const MODES = {
-  card: { icon: '🃏', label: 'Karteikarten' },
-  mc: { icon: '🔘', label: 'Multiple Choice' },
-  type: { icon: '⌨️', label: 'Eintippen' },
-  mix: { icon: '🎲', label: 'Mix' },
+  card: { icon: 'cards', label: 'Karteikarten', sub: 'Umdrehen und selbst prüfen' },
+  mc: { icon: 'choice', label: 'Auswählen', sub: 'Vier Antworten zur Wahl' },
+  type: { icon: 'keyboard', label: 'Schreiben', sub: 'Das Wort selbst eintippen' },
+  mix: { icon: 'shuffle', label: 'Mix', sub: 'Alles bunt gemischt' },
 };
 const DIRS = { 'en-de': 'Englisch → Deutsch', 'de-en': 'Deutsch → Englisch', mix: 'Gemischt' };
+const UNIT_COLORS = ['#5b4cf5', '#0ea5a4', '#f59e0b', '#ec4899', '#3b82f6', '#22a35a', '#f97316', '#8b5cf6'];
 
 const prefs = JSON.parse(localStorage.getItem('vok-prefs') || '{}');
-const savePrefs = () => localStorage.setItem('vok-prefs', JSON.stringify(prefs));
+const savePrefs = () => {
+  const cur = JSON.parse(localStorage.getItem('vok-prefs') || '{}');
+  localStorage.setItem('vok-prefs', JSON.stringify({ ...cur, dir: prefs.dir, size: prefs.size }));
+};
 prefs.dir ||= 'en-de';
 prefs.size ||= '20';
 
 let selection = null; // Set von unit-ids bzw. 'weak'
 let showAllUnits = false;
 let round = null;
-let lastRound = null;
 
 const sortedUnits = () => [...data.units].sort((a, b) => (a.created_at < b.created_at ? 1 : -1));
+// Mit dem Elternkonto ist die Lernansicht nur eine Vorschau: nichts speichern.
+const preview = () => data.role === 'parent';
+
+function ring(value, max, size = 64) {
+  const r = size / 2 - 6, c = 2 * Math.PI * r, p = Math.min(1, max ? value / max : 0);
+  return `<svg class="ring" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" aria-hidden="true">
+    <circle cx="${size / 2}" cy="${size / 2}" r="${r}" class="ring-bg"/>
+    <circle cx="${size / 2}" cy="${size / 2}" r="${r}" class="ring-fg" stroke-dasharray="${c}" stroke-dashoffset="${c * (1 - p)}"/>
+  </svg>`;
+}
 
 // ---------------------------------------------------------------- Startseite
 
@@ -38,38 +52,51 @@ export function renderHome(app) {
 
   const name = data.settings.child_name;
   const s = streak();
+  const today = todayCount();
+  const known = data.words.filter(w => isKnown(stats.get(w.id))).length;
   const visible = showAllUnits ? units : units.slice(0, 6);
+  const goalDone = today >= DAILY_GOAL;
 
   app.innerHTML = `
-    <header class="top">
-      <div>
-        <h1>Hallo${name ? ' ' + esc(name) : ''}! 👋</h1>
-        <p class="muted">${s ? `🔥 ${s} ${s === 1 ? 'Tag' : 'Tage'} in Folge geübt` : 'Schön, dass du da bist.'}</p>
+    <header class="hero">
+      <div class="hero-bar">
+        <span class="brand"><img src="icons/icon.svg" alt=""> Vokabeln</span>
+        ${data.role === 'child' ? '' : `<a class="chip-btn" href="#/eltern">${icon('parent')} Elternbereich</a>`}
       </div>
-      ${data.role === 'child' ? '' : '<a class="btn ghost small" href="#/eltern">‹ Elternbereich</a>'}
+      <h1>Hallo${name ? ' ' + esc(name) : ''}!</h1>
+      <p class="hero-sub">${goalDone ? 'Tagesziel geschafft – super gemacht!' : today ? 'Weiter so, du bist auf einem guten Weg.' : 'Bereit für ein paar Vokabeln?'}</p>
+      <div class="hero-stats">
+        <div class="stat goal ${goalDone ? 'done' : ''}">
+          <div class="ring-wrap">${ring(today, DAILY_GOAL)}<span>${goalDone ? icon('check') : Math.min(today, DAILY_GOAL)}</span></div>
+          <div><strong>Tagesziel</strong><small>${Math.min(today, DAILY_GOAL)} von ${DAILY_GOAL} Antworten</small></div>
+        </div>
+        <div class="stat"><span class="stat-ico flame">${icon('flame')}</span><div><strong>${s}</strong><small>${s === 1 ? 'Tag' : 'Tage'} in Folge</small></div></div>
+        <div class="stat"><span class="stat-ico star">${icon('star')}</span><div><strong>${known}</strong><small>Wörter sitzen</small></div></div>
+      </div>
     </header>
-    ${preview() ? '<p class="preview-note">👀 Vorschau mit dem Elternkonto: So sieht es Ihr Kind. Übungsergebnisse werden hier nicht gespeichert.</p>' : ''}
+    ${preview() ? `<p class="note">${icon('info')} Vorschau mit dem Elternkonto: So sieht es Ihr Kind. Übungsergebnisse werden hier nicht gespeichert.</p>` : ''}
 
     ${units.length ? `
     <section>
-      <h2>Was möchtest du lernen?</h2>
-      <p class="muted small">Tippe einen oder mehrere Bereiche an.</p>
+      <div class="sec-head"><h2>Was möchtest du lernen?</h2><span class="muted small">Tippe einen oder mehrere an</span></div>
       <div class="unit-grid">
         ${weak.length ? `
-          <button class="unit-card weak ${selection.has('weak') ? 'sel' : ''}" data-unit="weak">
-            <span class="check">✓</span>
-            <strong>⭐ Meine Fehlerwörter</strong>
-            <span class="muted small">${weak.length} ${weak.length === 1 ? 'Wort' : 'Wörter'} aus allen Wochen</span>
+          <button class="unit-card weak ${selection.has('weak') ? 'sel' : ''}" data-unit="weak" style="--c:#e0566b">
+            <span class="u-ico">${icon('target')}</span>
+            <span class="u-body"><strong>Meine Fehlerwörter</strong>
+            <small>${weak.length} ${weak.length === 1 ? 'Wort' : 'Wörter'} zum Wiederholen</small></span>
+            <span class="check">${icon('check')}</span>
           </button>` : ''}
-        ${visible.map(u => {
+        ${visible.map((u, i) => {
           const p = unitProgress(u.id, stats);
           const pct = p.total ? Math.round((p.known / p.total) * 100) : 0;
           return `
-          <button class="unit-card ${selection.has(u.id) ? 'sel' : ''}" data-unit="${u.id}">
-            <span class="check">✓</span>
-            <strong>${esc(u.name)}</strong>
-            <span class="muted small">${p.total} Wörter · ${p.known} sitzen</span>
-            <span class="bar"><span style="width:${pct}%"></span></span>
+          <button class="unit-card ${selection.has(u.id) ? 'sel' : ''}" data-unit="${u.id}" style="--c:${UNIT_COLORS[(units.length - 1 - units.indexOf(u)) % UNIT_COLORS.length]}">
+            <span class="u-ico">${icon('book')}</span>
+            <span class="u-body"><strong>${esc(u.name)}</strong>
+            <small>${p.total} Wörter · ${pct === 100 ? 'alles sitzt!' : `${p.known} sitzen`}</small>
+            <span class="bar"><span style="width:${pct}%"></span></span></span>
+            <span class="check">${icon('check')}</span>
           </button>`;
         }).join('')}
       </div>
@@ -77,47 +104,54 @@ export function renderHome(app) {
     </section>
 
     <section>
-      <h2>Wie möchtest du lernen?</h2>
-      <div class="seg" role="radiogroup" aria-label="Richtung">
-        ${Object.entries(DIRS).map(([k, v]) => `<button data-dir="${k}" class="${prefs.dir === k ? 'on' : ''}">${v}</button>`).join('')}
-      </div>
-      <div class="seg small-seg" role="radiogroup" aria-label="Anzahl">
-        ${[['10', '10 Wörter'], ['20', '20 Wörter'], ['all', 'Alle']].map(([k, v]) => `<button data-size="${k}" class="${prefs.size === k ? 'on' : ''}">${v}</button>`).join('')}
+      <div class="sec-head"><h2>Wie möchtest du lernen?</h2></div>
+      <div class="options">
+        <div class="seg" role="radiogroup" aria-label="Richtung">
+          ${Object.entries(DIRS).map(([k, v]) => `<button data-dir="${k}" class="${prefs.dir === k ? 'on' : ''}" role="radio" aria-checked="${prefs.dir === k}">${v}</button>`).join('')}
+        </div>
+        <div class="seg seg-size" role="radiogroup" aria-label="Anzahl">
+          ${[['10', '10'], ['20', '20'], ['all', 'Alle']].map(([k, v]) => `<button data-size="${k}" class="${prefs.size === k ? 'on' : ''}" role="radio" aria-checked="${prefs.size === k}">${v}</button>`).join('')}
+          <span class="seg-label">Wörter</span>
+        </div>
       </div>
       <div class="mode-grid">
         ${Object.entries(MODES).map(([k, m]) => `
-          <button class="mode-btn" data-mode="${k}"><span class="big">${m.icon}</span>${m.label}</button>`).join('')}
+          <button class="mode-btn m-${k}" data-mode="${k}">
+            <span class="m-ico">${icon(m.icon)}</span>
+            <span class="m-txt"><strong>${m.label}</strong><small>${m.sub}</small></span>
+            <span class="m-go">${icon('arrow')}</span>
+          </button>`).join('')}
       </div>
     </section>` : `
     <section class="empty">
-      <p class="big">📚</p>
+      <span class="empty-ico">${icon('book')}</span>
       <h2>Noch keine Vokabeln da</h2>
       <p class="muted">Sobald neue Vokabeln eingetragen sind, kannst du hier loslegen.</p>
     </section>`}
-    ${data.role === 'child' && !DEMO ? `
-    <footer class="account-foot">
-      <span>${esc(currentEmail())}</span>
+
+    <footer class="foot">
+      ${data.role === 'child' && !DEMO ? `<span>${esc(currentEmail())}</span>
       <button class="link" id="pw">Passwort ändern</button>
-      <button class="link" id="out">Abmelden</button>
-    </footer>` : ''}
+      <button class="link" id="out">Abmelden</button>` : ''}
+      <a class="link" href="#/datenschutz">Datenschutz</a>
+    </footer>
   `;
+
   $('#pw', app)?.addEventListener('click', passwordDialog);
   $('#out', app)?.addEventListener('click', logoutDialog);
-
   $$('[data-unit]', app).forEach(b => b.addEventListener('click', () => {
     const id = b.dataset.unit;
     selection.has(id) ? selection.delete(id) : selection.add(id);
     b.classList.toggle('sel', selection.has(id));
+    tone('tap');
   }));
   $('#more', app)?.addEventListener('click', () => { showAllUnits = !showAllUnits; renderHome(app); });
-  $$('[data-dir]', app).forEach(b => b.addEventListener('click', () => {
-    prefs.dir = b.dataset.dir; savePrefs();
-    $$('[data-dir]', app).forEach(x => x.classList.toggle('on', x === b));
+  const segs = (attr, key) => $$(`[data-${attr}]`, app).forEach(b => b.addEventListener('click', () => {
+    prefs[key] = b.dataset[attr]; savePrefs();
+    $$(`[data-${attr}]`, app).forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-checked', x === b); });
   }));
-  $$('[data-size]', app).forEach(b => b.addEventListener('click', () => {
-    prefs.size = b.dataset.size; savePrefs();
-    $$('[data-size]', app).forEach(x => x.classList.toggle('on', x === b));
-  }));
+  segs('dir', 'dir');
+  segs('size', 'size');
   $$('[data-mode]', app).forEach(b => b.addEventListener('click', () => {
     if (!selection.size) return dialog({ title: 'Erst einen Bereich wählen', text: 'Tippe oben auf mindestens einen Bereich.', cancel: null });
     startRound({ unitIds: [...selection].filter(x => x !== 'weak'), weak: selection.has('weak') }, b.dataset.mode);
@@ -160,14 +194,11 @@ function startRound(sel, mode, wordIds = null) {
 
   round = {
     id: newId(), mode, dir: prefs.dir, unitNames, queue: items, total: items.length,
-    done: 0, correct: 0, wrong: 0, missed: new Map(), startedAt: nowIso(), saved: false, sel,
+    done: 0, correct: 0, wrong: 0, combo: 0, bestCombo: 0, missed: new Map(), startedAt: nowIso(), sel,
   };
   if (location.hash === '#/lernen') window.dispatchEvent(new HashChangeEvent('hashchange'));
   else location.hash = '#/lernen';
 }
-
-// Mit dem Elternkonto ist die Lernansicht nur eine Vorschau: nichts speichern.
-const preview = () => data.role === 'parent';
 
 function saveSession(finished = false) {
   if (preview()) return;
@@ -184,77 +215,120 @@ function record(item, correct, answer = null) {
     id: newId(), session_id: round.id, word_id: item.word.id, unit_id: item.word.unit_id,
     mode: item.mode, direction: item.dir, correct, answer: answer ? answer.slice(0, 200) : null,
   });
-  if (correct) { round.correct++; round.done++; }
-  else {
-    round.wrong++;
+  if (correct) {
+    round.correct++; round.done++; round.combo++;
+    round.bestCombo = Math.max(round.bestCombo, round.combo);
+    tone('good');
+  } else {
+    round.wrong++; round.combo = 0;
     round.missed.set(item.word.id, item.word);
     // Falsches Wort kommt in dieser Runde noch einmal dran.
     round.queue.splice(Math.min(3, round.queue.length), 0, { ...item, retry: true });
+    tone('bad'); vibrate(60);
   }
-  const sc = document.querySelector('.score');
-  if (sc) sc.innerHTML = `<span class="ok">✓ ${round.correct}</span><span class="no">✗ ${round.wrong}</span>`;
+  updateTop();
+}
+
+function updateTop() {
+  const bar = document.querySelector('.progress > span');
+  if (bar) bar.style.width = `${Math.round((round.done / round.total) * 100)}%`;
+  const cnt = document.querySelector('.counter');
+  if (cnt) cnt.textContent = `${round.done} / ${round.total}`;
+  const combo = document.querySelector('.combo');
+  if (combo) {
+    combo.classList.toggle('show', round.combo >= 3);
+    combo.innerHTML = `${icon('flame')} ${round.combo} richtig in Folge`;
+  }
 }
 
 export function renderLearn(app) {
-  if (!round) { location.hash = '#/'; return; }
+  if (!round) { location.replace('#/'); return; }
   const item = round.queue[0];
   if (!item) return finish(app);
 
-  const pct = Math.round((round.done / round.total) * 100);
   const fromEn = item.dir === 'en-de';
   const prompt = fromEn ? item.word.en : item.word.de;
   const solution = fromEn ? item.word.de : item.word.en;
-  const ask = fromEn ? 'Was heißt das auf Deutsch?' : 'Was heißt das auf Englisch?';
+  const lang = l => `<span class="lang lang-${l}">${l === 'en' ? 'Englisch' : 'Deutsch'}</span>`;
+  const sayBtn = text => `<button class="speak" data-say="${esc(text)}" aria-label="Vorlesen">${icon('speaker')}</button>`;
 
   app.innerHTML = `
     <div class="learn">
       <div class="learn-top">
-        <button class="icon-btn" id="quit" aria-label="Beenden">✕</button>
-        <div class="progress" aria-label="Fortschritt"><span style="width:${pct}%"></span></div>
+        <button class="icon-btn" id="quit" aria-label="Runde beenden">${icon('x')}</button>
+        <div class="progress" aria-hidden="true"><span style="width:${Math.round((round.done / round.total) * 100)}%"></span></div>
         <span class="counter">${round.done} / ${round.total}</span>
+        <button class="icon-btn" id="snd" aria-label="Töne an/aus">${icon(soundOn() ? 'speaker' : 'mute')}</button>
       </div>
-      <div class="score"><span class="ok">✓ ${round.correct}</span><span class="no">✗ ${round.wrong}</span></div>
-      <div class="stage">
-        ${item.retry ? '<div class="pill">Nochmal versuchen 💪</div>' : ''}
-        <div class="prompt-card">
-          <span class="lang">${fromEn ? '🇬🇧 Englisch' : '🇩🇪 Deutsch'}</span>
-          <div class="prompt">${esc(prompt)}</div>
-          ${fromEn ? `<button class="speak" data-say="${esc(prompt)}" aria-label="Vorlesen">🔊</button>` : ''}
-          <p class="muted ask">${ask}</p>
-        </div>
+      <div class="combo ${round.combo >= 3 ? 'show' : ''}">${icon('flame')} ${round.combo} richtig in Folge</div>
+      <div class="stage" id="stage">
+        ${item.retry ? `<div class="pill">${icon('refresh')} Nochmal versuchen</div>` : ''}
+        ${item.mode === 'card' ? `
+          <div class="flip" id="flip" role="button" tabindex="0" aria-label="Karte umdrehen">
+            <div class="flip-inner">
+              <div class="face front">${lang(fromEn ? 'en' : 'de')}<div class="prompt">${esc(prompt)}</div>${fromEn ? sayBtn(prompt) : ''}<p class="hint">${icon('refresh')} Tippen zum Umdrehen</p></div>
+              <div class="face back">${lang(fromEn ? 'de' : 'en')}<div class="prompt">${esc(solution)}</div>${fromEn ? '' : sayBtn(solution)}<p class="hint">Hast du es gewusst?</p></div>
+            </div>
+          </div>` : `
+          <div class="prompt-card">
+            ${lang(fromEn ? 'en' : 'de')}
+            <div class="prompt">${esc(prompt)}</div>
+            ${fromEn ? sayBtn(prompt) : ''}
+            <p class="ask">${fromEn ? 'Was heißt das auf Deutsch?' : 'Was heißt das auf Englisch?'}</p>
+          </div>`}
         <div id="area"></div>
       </div>
+      <div class="sheet" id="sheet" aria-live="polite"></div>
     </div>`;
 
   $('#quit', app).addEventListener('click', async () => {
-    if (round.done + round.wrong === 0 || await dialog({ title: 'Runde beenden?', text: 'Was du schon geübt hast, ist gespeichert.', ok: 'Beenden', cancel: 'Weiterlernen' })) {
+    if (round.correct + round.wrong === 0 || await dialog({ title: 'Runde beenden?', text: 'Was du schon geübt hast, ist gespeichert.', ok: 'Beenden', cancel: 'Weiterlernen' })) {
       if (round.correct + round.wrong) saveSession(false);
       round = null;
-      location.hash = '#/';
+      location.replace('#/');
     }
   });
-  $$('[data-say]', app).forEach(b => b.addEventListener('click', () => speak(b.dataset.say)));
+  $('#snd', app).addEventListener('click', e => {
+    setSound(!soundOn());
+    e.currentTarget.innerHTML = icon(soundOn() ? 'speaker' : 'mute');
+  });
+  const bindSay = root => $$('[data-say]', root).forEach(b => b.addEventListener('click', e => { e.stopPropagation(); speak(b.dataset.say); }));
+  bindSay(app);
 
   const area = $('#area', app);
   const next = () => { if (!round || round.queue[0] !== item) return; round.queue.shift(); renderLearn(app); };
-  const solutionHtml = `${esc(solution)}${!fromEn ? ` <button class="speak inline" data-say="${esc(solution)}" aria-label="Vorlesen">🔊</button>` : ''}`;
-  const bindSay = root => $$('[data-say]', root).forEach(b => b.addEventListener('click', () => speak(b.dataset.say)));
+  const solutionHtml = `${esc(solution)}${!fromEn ? ` <button class="speak inline" data-say="${esc(solution)}" aria-label="Vorlesen">${icon('speaker')}</button>` : ''}`;
+  const sheet = (ok, html, auto) => {
+    const el = $('#sheet', app);
+    el.className = `sheet show ${ok ? 'good' : 'bad'}`;
+    el.innerHTML = `
+      <div class="sheet-in">
+        <div class="sheet-title"><span class="sheet-ico">${icon(ok ? 'check' : 'x')}</span>${ok ? pick(['Richtig!', 'Super!', 'Klasse!', 'Genau!', 'Stark!']) : 'Nicht ganz'}</div>
+        ${html ? `<div class="sheet-body">${html}</div>` : ''}
+        <button class="btn ${ok ? 'yes' : 'no'} wide" id="next">Weiter</button>
+      </div>`;
+    bindSay(el);
+    $('#next', el).addEventListener('click', next);
+    $('#next', el).focus({ preventScroll: true });
+    if (auto) setTimeout(next, 1000);
+  };
 
   if (item.mode === 'card') {
-    area.innerHTML = `<button class="btn primary wide" id="flip">Umdrehen</button>`;
-    $('#flip', area).addEventListener('click', () => {
+    const flip = $('#flip', app);
+    const turn = () => {
+      if (flip.classList.contains('turned')) return;
+      flip.classList.add('turned');
       area.innerHTML = `
-        <div class="answer-card">${solutionHtml}</div>
-        <p class="muted center">Hast du es gewusst?</p>
         <div class="row two">
-          <button class="btn no" id="no">✗ Noch nicht</button>
-          <button class="btn yes" id="yes">✓ Gewusst</button>
+          <button class="btn no big" id="no">${icon('x')} Noch nicht</button>
+          <button class="btn yes big" id="yes">${icon('check')} Gewusst</button>
         </div>`;
-      bindSay(area);
       $('#yes', area).addEventListener('click', () => { record(item, true); next(); });
       $('#no', area).addEventListener('click', () => { record(item, false); next(); });
-    });
-    $('#flip', area).focus();
+    };
+    flip.addEventListener('click', turn);
+    flip.addEventListener('keydown', e => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); turn(); } });
+    flip.focus({ preventScroll: true });
   }
 
   if (item.mode === 'mc') {
@@ -263,7 +337,7 @@ export function renderLearn(app) {
     const same = others.filter(w => w.unit_id === item.word.unit_id);
     const distract = [...new Map([...same, ...others].map(w => [w[key].toLowerCase(), w[key]])).values()].slice(0, 3);
     const options = shuffle([solution, ...distract]);
-    area.innerHTML = `<div class="choices">${options.map((o, i) => `<button class="choice" data-i="${i}">${esc(o)}</button>`).join('')}</div><div id="fb"></div>`;
+    area.innerHTML = `<div class="choices">${options.map((o, i) => `<button class="choice" data-i="${i}"><span class="letter">${'ABCD'[i]}</span><span>${esc(o)}</span></button>`).join('')}</div>`;
     $$('.choice', area).forEach(b => b.addEventListener('click', () => {
       const chosen = options[b.dataset.i];
       const ok = chosen === solution;
@@ -273,33 +347,29 @@ export function renderLearn(app) {
       });
       if (!ok) b.classList.add('wrong');
       record(item, ok, chosen);
-      if (ok) { feedback($('#fb', area), true, ''); setTimeout(next, 900); }
-      else { feedback($('#fb', area), false, `Richtig ist: <strong>${solutionHtml}</strong>`, next); bindSay(area); }
+      ok ? sheet(true, '', true) : sheet(false, `Richtig ist: <strong>${solutionHtml}</strong>`);
     }));
   }
 
   if (item.mode === 'type') {
     area.innerHTML = `
       <form id="tf" class="type-form" autocomplete="off">
-        <input id="ans" type="text" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Deine Antwort …" enterkeyhint="done">
+        <input id="ans" type="text" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" placeholder="Deine Antwort …" enterkeyhint="done" aria-label="Deine Antwort">
         <div class="row two">
           <button type="button" class="btn ghost" id="dunno">Weiß ich nicht</button>
           <button type="submit" class="btn primary">Prüfen</button>
         </div>
-      </form>
-      <div id="fb"></div>`;
+      </form>`;
     const input = $('#ans', area);
-    input.focus();
+    input.focus({ preventScroll: true });
     const done = (ok, answer, almost) => {
       record(item, ok, answer);
-      $('#tf', area).remove();
-      const fb = $('#fb', area);
-      if (ok && !almost) { feedback(fb, true, ''); setTimeout(next, 900); }
-      else if (ok) { feedback(fb, true, `Fast perfekt! Richtig geschrieben: <strong>${solutionHtml}</strong>`, next); bindSay(area); }
-      else {
-        feedback(fb, false, `${answer ? `Deine Antwort: <s>${esc(answer)}</s><br>` : ''}Richtig ist: <strong>${solutionHtml}</strong>`, next);
-        bindSay(area);
-      }
+      input.disabled = true;
+      $$('#tf button', area).forEach(b => { b.disabled = true; });
+      input.classList.add(ok ? 'ok' : 'bad');
+      if (ok && !almost) sheet(true, '', true);
+      else if (ok) sheet(true, `Fast perfekt! Richtig geschrieben: <strong>${solutionHtml}</strong>`);
+      else sheet(false, `${answer ? `Deine Antwort: <s>${esc(answer)}</s><br>` : ''}Richtig ist: <strong>${solutionHtml}</strong>`);
     };
     $('#tf', area).addEventListener('submit', e => {
       e.preventDefault();
@@ -312,49 +382,37 @@ export function renderLearn(app) {
   }
 }
 
-function feedback(el, ok, html, onNext) {
-  el.innerHTML = `
-    <div class="feedback ${ok ? 'good' : 'bad'}">
-      <div class="fb-title">${ok ? pick(['Richtig! 🎉', 'Super! ⭐', 'Klasse! 👍', 'Genau! ✅']) : 'Leider falsch'}</div>
-      ${html ? `<div>${html}</div>` : ''}
-      ${onNext ? '<button class="btn primary wide" id="next">Weiter</button>' : ''}
-    </div>`;
-  const btn = el.querySelector('#next');
-  if (btn) {
-    btn.addEventListener('click', onNext);
-    btn.focus();
-  }
-}
-
 function finish(app) {
   saveSession(true);
-  lastRound = round;
+  const r = round;
   round = null;
-  const r = lastRound;
   const missed = [...r.missed.values()];
   const firstTry = r.total - missed.length;
   const pct = r.total ? Math.round((firstTry / r.total) * 100) : 0;
-  const msg = pct === 100 ? 'Perfekt! Alles beim ersten Mal richtig! 🏆' : pct >= 80 ? 'Sehr gut gemacht! 🎉' : pct >= 50 ? 'Gut geübt – weiter so! 💪' : 'Dranbleiben, das wird! 🌱';
+  const stars = pct >= 90 ? 3 : pct >= 60 ? 2 : 1;
+  const msg = pct === 100 ? 'Perfekt – alles beim ersten Mal richtig!' : pct >= 80 ? 'Sehr gut gemacht!' : pct >= 50 ? 'Gut geübt – weiter so!' : 'Dranbleiben, das wird!';
 
   app.innerHTML = `
     <div class="summary">
-      <p class="huge">${pct === 100 ? '🏆' : pct >= 80 ? '🎉' : '💪'}</p>
+      <div class="stars">${[1, 2, 3].map(i => `<span class="${i <= stars ? 'on' : ''}" style="--d:${i * 0.18}s">${icon('star')}</span>`).join('')}</div>
       <h1>Geschafft!</h1>
       <p class="lead">${msg}</p>
       <div class="tiles">
-        <div class="tile"><strong>${firstTry} / ${r.total}</strong><span>beim ersten Mal richtig</span></div>
-        <div class="tile"><strong>${r.wrong}</strong><span>${r.wrong === 1 ? 'Fehler' : 'Fehler'}</span></div>
+        <div class="tile"><strong>${firstTry}/${r.total}</strong><span>auf Anhieb richtig</span></div>
+        <div class="tile"><strong>${r.bestCombo}</strong><span>beste Serie</span></div>
         <div class="tile"><strong>${fmtDuration(Date.now() - new Date(r.startedAt))}</strong><span>geübt</span></div>
       </div>
       ${missed.length ? `
-        <h2>Diese Wörter üben wir nochmal:</h2>
+        <h2>Diese Wörter üben wir nochmal</h2>
         <ul class="word-list">${missed.map(w => `<li><span>${esc(w.en)}</span><span>${esc(w.de)}</span></li>`).join('')}</ul>` : ''}
-      <div class="row center wrap">
-        ${missed.length ? '<button class="btn primary" id="again">Fehler nochmal üben</button>' : ''}
-        <button class="btn ${missed.length ? 'ghost' : 'primary'}" id="home">Zur Übersicht</button>
+      <div class="actions">
+        ${missed.length ? `<button class="btn primary big" id="again">${icon('refresh')} Fehler nochmal üben</button>` : ''}
+        <button class="btn ${missed.length ? 'ghost' : 'primary'} big" id="home">Zur Übersicht</button>
       </div>
     </div>`;
-  $('#home', app).addEventListener('click', () => { location.hash = '#/'; });
+  tone('done');
+  if (pct >= 60) setTimeout(confetti, 250);
+  $('#home', app).addEventListener('click', () => location.replace('#/'));
   $('#again', app)?.addEventListener('click', () => startRound(r.sel, r.mode, missed.map(w => w.id)));
 }
 

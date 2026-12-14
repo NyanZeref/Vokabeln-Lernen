@@ -21,4 +21,15 @@ Kleine Lern-App für Englisch-Vokabeln (PWA, läuft im Browser und lässt sich a
 5. Project URL und Publishable Key in `js/config.js` eintragen.
 6. In GitHub unter **Settings → Pages** „Deploy from a branch“, Branch `main`, Ordner `/ (root)` wählen.
 
+## Neue Version veröffentlichen
+
+Vor jedem Commit `node tools/bump-version.mjs` ausführen. Das erhöht die Versionsnummer in `js/version.js` und `sw.js`; geöffnete Apps laden die neue Version dann automatisch, sobald gerade keine Lernrunde läuft.
+
+## Datenschutz
+
+- Datenschutzerklärung in der App unter `#/datenschutz` (Text in `js/privacy.js`).
+- Wer die App für andere Familien betreibt, trägt in `js/config.js` unter `OPERATOR` Name, Anschrift und E-Mail sowie unter `DATA_REGION` den Serverstandort ein und schließt in Supabase den Auftragsverarbeitungsvertrag (DPA) ab.
+- Es werden keine fremden Server eingebunden: Supabase-Bibliothek (`vendor/`) und Schrift Nunito (`fonts/`, SIL Open Font License) liegen im Projekt.
+- Eltern können im Elternbereich alle Daten herunterladen und löschen.
+
 Lokal testen: einen beliebigen statischen Webserver im Projektordner starten (z. B. `npx serve`).

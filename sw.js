@@ -1,13 +1,21 @@
-// Service Worker: Netzwerk zuerst, bei fehlender Verbindung aus dem Cache.
-// Supabase-Anfragen (Daten) werden nie zwischengespeichert.
-const CACHE = 'vokabeln-v4';
+// Service Worker: Netzwerk zuerst (immer neueste Version), ohne Netz aus dem Cache.
+// Daten-Anfragen an Supabase werden nie zwischengespeichert.
+// VERSION bei jeder Änderung erhöhen (tools/bump-version.mjs), damit Geräte das Update bemerken.
+const VERSION = '2026.12.14-2';
+const CACHE = 'vokabeln-' + VERSION;
 const SHELL = [
   './', 'index.html', 'css/style.css', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png',
-  'js/main.js', 'js/store.js', 'js/kid.js', 'js/parent.js', 'js/stats.js', 'js/check.js', 'js/util.js', 'js/config.js', 'js/demo.js', 'js/account.js',
+  'fonts/nunito-latin.woff2', 'vendor/supabase.js',
+  'js/main.js', 'js/store.js', 'js/kid.js', 'js/parent.js', 'js/stats.js', 'js/check.js', 'js/util.js',
+  'js/config.js', 'js/demo.js', 'js/account.js', 'js/icons.js', 'js/fx.js', 'js/privacy.js', 'js/version.js',
 ];
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  e.waitUntil(
+    caches.open(CACHE)
+      .then(c => c.addAll(SHELL.map(u => new Request(u, { cache: 'reload' }))))
+      .then(() => self.skipWaiting())
+  );
 });
 
 self.addEventListener('activate', e => {
@@ -20,10 +28,9 @@ self.addEventListener('fetch', e => {
   const req = e.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
-  const cacheable = url.origin === location.origin || url.hostname === 'cdn.jsdelivr.net';
-  if (!cacheable) return;
+  if (url.origin !== location.origin) return;
   e.respondWith(
-    fetch(req)
+    fetch(new Request(req, { cache: 'no-cache' }))
       .then(res => {
         if (res.ok) {
           const copy = res.clone();

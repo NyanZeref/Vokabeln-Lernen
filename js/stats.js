@@ -67,3 +67,12 @@ export function daily(n = 14) {
   }
   return out;
 }
+
+/** Tagesziel: so viele Antworten pro Tag. */
+export const DAILY_GOAL = 20;
+
+/** Antworten von heute (alle Kinderkonten der Familie). */
+export function todayCount() {
+  const k = dayKey(new Date());
+  return data.attempts.filter(a => dayKey(a.created_at) === k).length;
+}
