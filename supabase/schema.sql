@@ -76,3 +76,8 @@ create policy "eigene Daten" on public.words    for all to authenticated using (
 create policy "eigene Daten" on public.sessions for all to authenticated using (owner = auth.uid()) with check (owner = auth.uid());
 create policy "eigene Daten" on public.attempts for all to authenticated using (owner = auth.uid()) with check (owner = auth.uid());
 create policy "eigene Daten" on public.settings for all to authenticated using (owner = auth.uid()) with check (owner = auth.uid());
+
+-- Zugriff für angemeldete Konten freigeben (neue Supabase-Projekte tun das
+-- nicht mehr automatisch). Nicht angemeldete Besucher (anon) bekommen nichts.
+grant usage on schema public to authenticated;
+grant select, insert, update, delete on public.units, public.words, public.sessions, public.attempts, public.settings to authenticated;
