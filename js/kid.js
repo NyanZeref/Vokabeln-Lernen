@@ -3,6 +3,7 @@ import { data, save, newId, currentEmail, DEMO } from './store.js';
 import { wordStats, isWeak, isKnown, unitProgress, weakWords, streak, todayCount, DAILY_GOAL } from './stats.js';
 import { checkAnswer } from './check.js';
 import { passwordDialog, logoutDialog } from './account.js';
+import { installButton, bindInstall } from './install.js';
 import { icon } from './icons.js';
 import { tone, vibrate, confetti, soundOn, setSound } from './fx.js';
 import { $, $$, esc, shuffle, pick, nowIso, speak, fmtDuration, dialog } from './util.js';
@@ -133,10 +134,12 @@ export function renderHome(app) {
       ${data.role === 'child' && !DEMO ? `<span>${esc(currentEmail())}</span>
       <button class="link" id="pw">Passwort ändern</button>
       <button class="link" id="out">Abmelden</button>` : ''}
+      ${installButton()}
       <a class="link" href="#/datenschutz">Datenschutz</a>
     </footer>
   `;
 
+  bindInstall(app);
   $('#pw', app)?.addEventListener('click', passwordDialog);
   $('#out', app)?.addEventListener('click', logoutDialog);
   $$('[data-unit]', app).forEach(b => b.addEventListener('click', () => {

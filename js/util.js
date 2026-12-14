@@ -95,7 +95,7 @@ export function toast(msg, ms = 2600) {
  * onSubmit(values): optional, async; gibt einen Fehlertext zurück, bleibt der Dialog offen.
  * username: optional, unsichtbares Feld, damit Passwort-Manager (iPhone, Android) das Konto zuordnen.
  */
-export function dialog({ title, text = '', fields = [], ok = 'OK', cancel = 'Abbrechen', danger = false, onSubmit = null, username = null }) {
+export function dialog({ title, text = '', steps = [], fields = [], ok = 'OK', cancel = 'Abbrechen', danger = false, onSubmit = null, username = null }) {
   return new Promise(resolve => {
     const wrap = document.createElement('div');
     wrap.className = 'overlay';
@@ -103,6 +103,7 @@ export function dialog({ title, text = '', fields = [], ok = 'OK', cancel = 'Abb
       <form class="dialog" role="dialog" aria-modal="true">
         <h3>${esc(title)}</h3>
         ${text ? `<p>${esc(text)}</p>` : ''}
+        ${steps.length ? `<ol class="steps">${steps.map(s => `<li>${esc(s)}</li>`).join('')}</ol>` : ''}
         ${username ? `<input type="email" name="username" autocomplete="username" value="${esc(username)}" hidden readonly>` : ''}
         ${fields.map(f => `
           <label class="field"><span>${esc(f.label)}</span>

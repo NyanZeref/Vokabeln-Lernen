@@ -4,6 +4,7 @@ import { renderOverview, renderUnits, renderUnit, renderImport, renderSettings, 
 import { renderPrivacy } from './privacy.js';
 import { icon } from './icons.js';
 import { $, esc } from './util.js';
+import { installButton, bindInstall } from './install.js';
 
 const app = document.getElementById('app');
 let loggedIn = false;
@@ -42,9 +43,11 @@ function renderLogin(msg = '') {
         <p class="error">${esc(msg)}</p>
         <button class="btn primary wide" type="submit">Anmelden</button>
         <p class="muted small">Die Anmeldung ist auf jedem Gerät nur einmal nötig. Zugangsdaten erhalten Sie von Ihren Eltern bzw. vom Betreiber der App.</p>
+        ${installButton('btn ghost wide', 'App auf dieses Gerät holen')}
         <a class="link small" href="#/datenschutz">${icon('shield')} Datenschutz</a>
       </form>
     </div>`;
+  bindInstall(app);
   $('#login').addEventListener('submit', async e => {
     e.preventDefault();
     const f = e.target;

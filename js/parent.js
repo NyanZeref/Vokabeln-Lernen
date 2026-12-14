@@ -6,6 +6,7 @@ import { VERSION } from './version.js';
 import { wordStats, isWeak, unitProgress, daily, sessionMs, streak } from './stats.js';
 import { parseVocab, detectFormat, norm } from './check.js';
 import { passwordDialog, logoutDialog } from './account.js';
+import { installButton, bindInstall } from './install.js';
 import { hasOperator } from './privacy.js';
 import { $, $$, esc, fmtDay, fmtTime, fmtDuration, isoWeek, dialog, toast, weekday } from './util.js';
 
@@ -341,6 +342,7 @@ export function renderSettings(app) {
       <div class="row wrap">
         <button class="btn ghost" id="pw">${icon('key')} Passwort ändern</button>
         <button class="btn danger-ghost" id="logout">${icon('logout')} Abmelden</button>
+        ${installButton('btn ghost')}
       </div>
       <p class="muted small">Das Kinderkonto kann nur lernen und nichts ändern. Sein Passwort lässt sich am Gerät des Kindes ändern (unten in der Lernansicht).</p>
     </section>`}
@@ -398,6 +400,7 @@ export function renderSettings(app) {
   });
   $('#logout', app)?.addEventListener('click', logoutDialog);
   $('#pw', app)?.addEventListener('click', passwordDialog);
+  bindInstall(app);
 }
 
 /** Ungespeicherter Import in Arbeit? (Dann kein automatisches Neuladen.) */
