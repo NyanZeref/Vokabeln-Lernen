@@ -4,7 +4,7 @@ import { icon } from './icons.js';
 import { OPERATOR } from './config.js';
 import { VERSION } from './version.js';
 import { wordStats, isWeak, unitProgress, daily, sessionMs, streak } from './stats.js';
-import { parseVocab, detectFormat, norm } from './check.js';
+import { parseVocab, detectFormat, norm, cleanScan } from './check.js';
 import { passwordDialog, logoutDialog } from './account.js';
 import { installButton, bindInstall } from './install.js';
 import { hasOperator } from './privacy.js';
@@ -210,12 +210,12 @@ export function renderUnit(app, id) {
 
 // ---------------------------------------------------------------- Import
 
-const imp = { unitId: null, text: '', format: null, rows: null };
+const imp = { unitId: null, text: '', format: null, rows: null, clean: true, removed: [] };
 
 export function renderImport(app, id) {
   const unit = data.units.find(u => u.id === id);
   if (!unit) { location.hash = '#/eltern/vokabeln'; return; }
-  if (imp.unitId !== id) Object.assign(imp, { unitId: id, text: '', format: null, rows: null });
+  if (imp.unitId !== id) Object.assign(imp, { unitId: id, text: '', format: null, rows: null, clean: true, removed: [] });
 
   if (imp.rows) return renderPreview(app, unit);
 
@@ -231,11 +231,12 @@ export function renderImport(app, id) {
         <li>Hierher zurückwechseln, in das Feld unten tippen → <strong>„Einsetzen“</strong>.</li>
         <li>Auf <strong>„Weiter zur Vorschau“</strong> tippen und Fehler in der Vorschau korrigieren.</li>
       </ol>
-      <p class="muted small">Tipp: Am besten nur die Spalten Englisch und Deutsch markieren. Lautschrift in [eckigen Klammern] wird automatisch entfernt.</p>
+      <p class="muted small">Lautschrift, Seitenzahlen, Hinweise wie „(pl. …)“ oder „AE/BE“ und Beispielsätze werden automatisch entfernt – ein Umweg über ChatGPT ist nicht nötig.</p>
     </details>
     <label class="field"><span>Vokabeln (eine pro Zeile, z. B. <code>apple - Apfel</code>)</span>
       <textarea id="txt" rows="10" placeholder="apple - Apfel&#10;to explain - erklären&#10;homework - Hausaufgaben" autocapitalize="off" spellcheck="false">${esc(imp.text)}</textarea>
     </label>
+    <label class="check-line"><input type="checkbox" id="clean" ${imp.clean ? 'checked' : ''}> Lautschrift, Seitenzahlen, Zusätze und Beispielsätze entfernen</label>
     <fieldset class="formats">
       <legend>Wie stehen die Wörter im Text?</legend>
       <label><input type="radio" name="fmt" value="line"> Englisch und Deutsch in einer Zeile <span class="muted small">(apple – Apfel)</span></label>
@@ -247,18 +248,25 @@ export function renderImport(app, id) {
 
   const txt = $('#txt', app);
   const setFmt = f => { const r = $(`input[name=fmt][value=${f}]`, app); if (r) r.checked = true; };
-  setFmt(imp.format || detectFormat(imp.text));
+  const prepared = () => imp.clean ? cleanScan(imp.text) : { text: imp.text, removed: [] };
+  setFmt(imp.format || detectFormat(prepared().text));
   txt.addEventListener('input', () => {
     imp.text = txt.value;
-    if (!imp.format) setFmt(detectFormat(txt.value));
+    if (!imp.format) setFmt(detectFormat(prepared().text));
+  });
+  $('#clean', app).addEventListener('change', e => {
+    imp.clean = e.target.checked;
+    if (!imp.format) setFmt(detectFormat(prepared().text));
   });
   $$('input[name=fmt]', app).forEach(r => r.addEventListener('change', () => { imp.format = r.value; }));
   $('#go', app).addEventListener('click', () => {
     imp.text = txt.value;
     const fmt = $('input[name=fmt]:checked', app)?.value || 'line';
-    const rows = parseVocab(imp.text, fmt);
+    const { text, removed } = prepared();
+    const rows = parseVocab(text, fmt);
     if (!rows.length) return toast('Bitte zuerst Vokabeln einfügen.');
     imp.rows = rows;
+    imp.removed = removed;
     renderImport(app, id);
   });
 }
@@ -269,6 +277,11 @@ function renderPreview(app, unit) {
     <a href="#" class="back" id="backEdit">${icon('back')} Text bearbeiten</a>
     <h2>Vorschau: ${esc(unit.name)}</h2>
     <p class="muted">Bitte kurz prüfen. Sie können jedes Feld direkt korrigieren. Rote Zeilen sind unvollständig.</p>
+    ${imp.removed.length ? `<details class="removed">
+      <summary>${icon('sparkle')} ${imp.removed.length} ${imp.removed.length === 1 ? 'Zeile' : 'Zeilen'} automatisch entfernt (Lautschrift, Seitenzahlen, Beispielsätze …) – anzeigen</summary>
+      <ul>${imp.removed.map(l => `<li>${esc(l)}</li>`).join('')}</ul>
+      <p class="muted small">Fehlt etwas? Unten mit „Zeile“ ergänzen oder zurück zum Text und das Häkchen „entfernen“ abschalten.</p>
+    </details>` : ''}
     <div class="row wrap">
       <button class="btn ghost small" id="swap">${icon('swap')} Englisch/Deutsch tauschen</button>
       <button class="btn ghost small" id="add">${icon('plus')} Zeile</button>
@@ -316,7 +329,7 @@ function renderPreview(app, unit) {
     });
     if (!rows.length) return toast('Keine neuen vollständigen Vokabeln.');
     save('words', rows);
-    Object.assign(imp, { unitId: null, text: '', format: null, rows: null });
+    Object.assign(imp, { unitId: null, text: '', format: null, rows: null, clean: true, removed: [] });
     toast(`${rows.length} Vokabeln gespeichert ✓`);
     location.hash = `#/eltern/bereich/${unit.id}`;
   });

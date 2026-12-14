@@ -85,6 +85,54 @@ export function detectFormat(text) {
   return withSep >= lines.length / 2 ? 'line' : 'alternate';
 }
 
+// ---------- Foto-Scan bereinigen: Lautschrift, Seitenzahlen, Zusätze, Beispielsätze ----------
+
+// Zeichen, die nur in Lautschrift vorkommen (nicht im Englischen oder Deutschen).
+const IPA = /[ˈˌːˑəɚæʃʒθðŋʊɪɔɒʌɜɝɑɛɡɹɐɾʔʤʧ]/;
+const ARROW = /[→►▸▶➔⇒➜↗]/;
+const NOTE_PAREN = /\(\s*(?:pl|Pl|PL|plural|Plural|sg|AE|BE|Am\.?\s*E|Br\.?\s*E|infml|fml|ugs|umg|irr|unregelm|n|v|adj|adv|prep|conj|pron)\b\.?[^)]*\)/g;
+const NOTE_WORD = /(?:^|\s)(?:AE|BE|infml|fml|ugs\.|umg\.)(?=\s|$|[,;])/g;
+// Ganze Zeilen, die nur Seitenzahl, Kapitelüberschrift oder Spaltenkopf sind.
+const PAGE_LINE = /^(?:(?:S|p|pp|Seite|Seiten|page|pages)\.?\s*\d+(?:\s*[-–f]+\s*\d*)?|\d{1,3}|(?:Unit|Lektion|Kapitel|Step|Station|Topic|Lesson|Part|Teil)\s+\d+\b.*|(?:Vocabulary|Wortschatz|Vokabeln|Vocab)\s*(?::.*|\d.*)?|(?:English|Englisch)\s*[-–|/]?\s*(?:Deutsch|German)|(?:Deutsch|German)\s*[-–|/]?\s*(?:English|Englisch))$/i;
+const words = s => s.split(/\s+/).filter(Boolean).length;
+const isSentence = s => words(s) >= 5 && /[.!?…]["“”'’)]?$/.test(s);
+
+/**
+ * Entfernt aus einem gescannten Text alles, was keine Vokabel ist.
+ * → { text, removed: [Zeilen, die ganz entfernt wurden] }
+ */
+export function cleanScan(text) {
+  const removed = [];
+  const out = [];
+  for (const original of String(text || '').split(/\r?\n/)) {
+    let l = original;
+    // Lautschrift in Klammern [..] oder /../ – wird zur Spaltentrennung (Tab).
+    l = l.replace(/\[[^\]]*\]/g, '\t');
+    l = l.replace(/\/[^/\n]{1,40}\//g, m => IPA.test(m) ? '\t' : m);
+    // Lautschrift ohne Klammern (Klammern gehen beim Scan oft verloren).
+    l = l.split(/(\s+)/).map(tok => IPA.test(tok) ? '\t' : tok).join('');
+    // Verweise wie "→ S. 34" oder "▸ G5": alles ab dem Pfeil ist Zusatz.
+    const arrow = l.search(ARROW);
+    if (arrow === 0 || (arrow > 0 && /\S/.test(l.slice(0, arrow)))) l = l.slice(0, arrow);
+    // Anmerkungen wie "(pl. children)", "(AE)", "infml".
+    l = l.replace(NOTE_PAREN, ' ').replace(NOTE_WORD, ' ');
+    // Gegenteil-/Synonym-Hinweise: "≠ old", "↔ ...", "Syn.: ..."
+    l = l.replace(/\s*(?:≠|↔|⇔|Syn\.?:|Opp\.?:|Gegenteil:|Tipp:|Tip:|Achtung:|Info:).*$/i, '');
+    // Aufräumen: Tabs zusammenfassen, Ränder weg.
+    l = l.replace(/[ ]*\t[\t ]*/g, '\t').replace(/^\t+|\t+$/g, '').replace(/ {2,}/g, ' ').trim();
+    const plain = l.replace(/\t/g, ' ').trim();
+    if (!plain) { if (original.trim()) removed.push(original.trim()); continue; }
+    if (PAGE_LINE.test(plain)) { removed.push(original.trim()); continue; }
+    // Beispielsatz als eigene Zeile (ohne Trennung Englisch/Deutsch).
+    if (!l.includes('\t') && !SEP.test(l) && isSentence(plain)) { removed.push(original.trim()); continue; }
+    // Dritte Spalte mit Beispielsatz: "apple \t Apfel \t I like apples."
+    const cols = l.split('\t').map(c => c.trim()).filter(Boolean);
+    if (cols.length >= 3) l = cols.filter((c, i) => i < 2 || !isSentence(c)).slice(0, 2).join('\t');
+    out.push(l);
+  }
+  return { text: out.join('\n'), removed };
+}
+
 /** format: 'line' | 'alternate' | 'blocks' → [{en, de}] */
 export function parseVocab(text, format) {
   const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);

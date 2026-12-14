@@ -3,7 +3,7 @@
 Kleine Lern-App für Englisch-Vokabeln (PWA, läuft im Browser und lässt sich auf den Homescreen legen).
 
 - **Lernansicht** (Tablet): Bereiche/Wochen auswählen, üben mit Karteikarten, Multiple Choice, Eintippen oder Mix, eigener Bereich „Meine Fehlerwörter“.
-- **Elternbereich** (nur mit dem Elternkonto): Vokabeln eintragen oder per Foto-Text (iPhone Live Text) einfügen, Übersicht über Lernzeiten, Fehler und Problemwörter.
+- **Elternbereich** (nur mit dem Elternkonto): Vokabeln eintragen oder per Foto-Text (iPhone Live Text) einfügen (Lautschrift, Seitenzahlen, Zusätze und Beispielsätze werden automatisch entfernt), Übersicht über Lernzeiten, Fehler und Problemwörter.
 
 ## Technik
 
