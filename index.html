@@ -2,6 +2,9 @@
 <html lang="de">
 <head>
   <meta charset="utf-8">
+  <!-- Sicherheitsregel für den Browser: Code nur von dieser Seite, Daten nur mit der eigenen Supabase-Datenbank.
+       Bei einem Wechsel des Supabase-Projekts die Adresse hier mit anpassen (siehe README). -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://tgbwkhvavnkpjnwzafgh.supabase.co wss://tgbwkhvavnkpjnwzafgh.supabase.co; manifest-src 'self'; worker-src 'self'; media-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#5b4cf5">
   <meta name="mobile-web-app-capable" content="yes">

@@ -18,8 +18,9 @@ Kleine Lern-App für Englisch-Vokabeln (PWA, läuft im Browser und lässt sich a
 2. Unter **Authentication → Users → Add user → Create new user** zwei Konten anlegen (Eltern und Kind, „Auto Confirm User“ an).
 3. In `supabase/familie-anlegen.sql` die beiden E-Mail-Adressen eintragen und im SQL Editor ausführen.
 4. Unter **Authentication → Sign In / Providers** „Allow new users to sign up“ ausschalten.
-5. Project URL und Publishable Key in `js/config.js` eintragen.
-6. In GitHub unter **Settings → Pages** „Deploy from a branch“, Branch `main`, Ordner `/ (root)` wählen.
+5. Project URL und Publishable Key in `js/config.js` eintragen und die Project URL in `index.html` in der Sicherheitsregel (`Content-Security-Policy`, Eintrag `connect-src`) ersetzen – sonst blockiert der Browser die Verbindung zur Datenbank.
+6. Unter **Authentication → Sign In / Providers → Email** die Mindestlänge für Passwörter auf 8 setzen.
+7. In GitHub unter **Settings → Pages** „Deploy from a branch“, Branch `main`, Ordner `/ (root)` wählen.
 
 ## Neue Version veröffentlichen
 
@@ -28,8 +29,14 @@ Vor jedem Commit `node tools/bump-version.mjs` ausführen. Das erhöht die Versi
 ## Datenschutz
 
 - Datenschutzerklärung in der App unter `#/datenschutz` (Text in `js/privacy.js`).
-- Wer die App für andere Familien betreibt, trägt in `js/config.js` unter `OPERATOR` Name, Anschrift und E-Mail sowie unter `DATA_REGION` den Serverstandort ein und schließt in Supabase den Auftragsverarbeitungsvertrag (DPA) ab.
+- Wer die App für andere Familien betreibt, trägt in `js/config.js` unter `OPERATOR` Name, Anschrift und E-Mail sowie unter `DATA_REGION` den Serverstandort ein Der Auftragsverarbeitungsvertrag (DPA) mit Supabase ist Teil der Supabase-Nutzungsbedingungen und gilt automatisch.
 - Es werden keine fremden Server eingebunden: Supabase-Bibliothek (`vendor/`) und Schrift Nunito (`fonts/`, SIL Open Font License) liegen im Projekt.
 - Eltern können im Elternbereich alle Daten herunterladen und löschen.
+
+## Sicherheit
+
+- Zugriffsrechte erzwingt die Datenbank (Row Level Security), nicht die App: Kinder können nur Lernergebnisse hinzufügen, Familien sehen nur ihre eigenen Daten, Registrierung ist abgeschaltet.
+- Alle Nutzereingaben werden vor der Anzeige maskiert.
+- Eine Content-Security-Policy in `index.html` erlaubt nur Code von der eigenen Seite und Verbindungen zur eigenen Supabase-Datenbank.
 
 Lokal testen: einen beliebigen statischen Webserver im Projektordner starten (z. B. `npx serve`).
