@@ -527,3 +527,11 @@ body[data-view="eltern"] #toast { bottom: calc(100px + env(safe-area-inset-botto
 @media (max-width: 520px) { .slot { width: 30px; height: 40px; font-size: 1.3rem; } .tile-btn { width: 46px; height: 50px; font-size: 1.35rem; } }
 @media (prefers-reduced-motion: reduce) { .mem-inner, .tile-btn { transition: none; } .tile-btn.shake { animation: none; } }
 .game .prompt-card { margin-top: 16px; }
+
+/* Termin-Dialog */
+.test-dialog .repeat { margin: 6px 0 4px; }
+.test-dialog .repeat label { display: flex; gap: 10px; align-items: center; }
+.test-dialog [data-info] { min-height: 1.2em; margin: 6px 0 0; }
+.test-dialog [data-clear] { align-self: flex-start; margin: -6px 0 4px; }
+.rule-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-weight: 600; }
+.rule-line .ico { width: 20px; height: 20px; color: #b45309; }

@@ -20,7 +20,7 @@ const UNITS = [
 ];
 
 export function demoData() {
-  const data = { units: [], words: [], sessions: [], attempts: [], settings: { child_name: 'Lea', typo_tolerance: true, test_weekday: 4 } };
+  const data = { units: [], words: [], sessions: [], attempts: [], settings: { child_name: 'Lea', typo_tolerance: true, test_repeat: 'weekly', test_anchor: '2026-01-01' } };
   const now = Date.now();
   UNITS.forEach(([name, words], ui) => {
     const unit = { id: uuid(), name, created_at: new Date(now - (UNITS.length - ui) * 7 * 864e5).toISOString() };

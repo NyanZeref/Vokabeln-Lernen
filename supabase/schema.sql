@@ -92,9 +92,12 @@ alter table public.words    alter column family_id set default public.my_family(
 alter table public.sessions alter column family_id set default public.my_family();
 alter table public.attempts alter column family_id set default public.my_family();
 
--- Testtermin je Bereich und fester Testtag der Familie (1 = Montag … 5 = Freitag, 0 = keiner, leer = Donnerstag).
+-- Testtermin je Bereich und Wiederholungsregel der Familie:
+-- test_repeat 'weekly' | 'biweekly' | 'monthly' | 'none' (leer = jede Woche donnerstags),
+-- test_anchor = ein Testtag der Regel (daraus folgen Wochentag, Rhythmus bzw. „3. Donnerstag im Monat“).
 alter table public.units           add column if not exists test_date date;
-alter table public.family_settings add column if not exists test_weekday smallint;
+alter table public.family_settings add column if not exists test_repeat text check (test_repeat in ('weekly', 'biweekly', 'monthly', 'none'));
+alter table public.family_settings add column if not exists test_anchor date;
 
 -- Alte Einstellungstabelle aus der ersten Version (PIN) wird nicht mehr gebraucht.
 drop table if exists public.settings;

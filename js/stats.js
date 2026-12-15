@@ -1,5 +1,5 @@
 import { data } from './store.js';
-import { dayKey, addDays, daysUntil } from './util.js';
+import { dayKey, addDays, daysUntil, parseDay, WD_LONG } from './util.js';
 
 // Wiederholung mit Abstand (Karteikasten): Stufe → Tage bis zur nächsten Wiederholung.
 // Stufe 0 = zuletzt falsch (morgen wieder), dann 1, 3, 7, 14, 30 Tage.
@@ -100,15 +100,46 @@ export function dueWords(stats = wordStats()) {
 
 // ---------- Vokabeltest ----------
 
-/** Fester Testtag der Familie: 1 = Montag … 5 = Freitag, 0 = keiner. Standard: Donnerstag. */
-export const testWeekday = () => data.settings.test_weekday ?? 4;
+// Standard ohne Einstellung: jede Woche donnerstags (1.1.2026 war ein Donnerstag).
+const DEFAULT_RULE = { repeat: 'weekly', anchor: '2026-01-01' };
 
-/** Nächster Testtag nach heute ('YYYY-MM-DD') oder null. */
-export function nextTestDate(weekday = testWeekday()) {
-  if (!weekday) return null;
-  const d = new Date(); d.setHours(12, 0, 0, 0);
-  do d.setDate(d.getDate() + 1); while (d.getDay() !== weekday);
-  return dayKey(d);
+/** Wiederholungsregel der Familie: {repeat: 'weekly'|'biweekly'|'monthly'|'none', anchor: 'YYYY-MM-DD'} */
+export function testRule() {
+  const s = data.settings;
+  if (!s.test_repeat) return DEFAULT_RULE;
+  return { repeat: s.test_repeat, anchor: s.test_anchor || DEFAULT_RULE.anchor };
+}
+
+const nthInMonth = d => Math.ceil(d.getDate() / 7);
+const isLastInMonth = d => { const x = new Date(d); x.setDate(x.getDate() + 7); return x.getMonth() !== d.getMonth(); };
+
+/** Fällt der Tag auf einen Termin der Regel? */
+export function isOccurrence(key, rule = testRule()) {
+  if (!key || !rule || rule.repeat === 'none') return false;
+  const d = parseDay(key), a = parseDay(rule.anchor);
+  if (d.getDay() !== a.getDay()) return false;
+  if (rule.repeat === 'weekly') return true;
+  if (rule.repeat === 'biweekly') return ((Math.round((d - a) / 864e5) % 14) + 14) % 14 === 0;
+  if (rule.repeat === 'monthly') return nthInMonth(a) === 5 ? isLastInMonth(d) : nthInMonth(d) === nthInMonth(a);
+  return false;
+}
+
+/** Nächster Termin nach heute ('YYYY-MM-DD') oder null. */
+export function nextTestDate(rule = testRule()) {
+  if (!rule || rule.repeat === 'none') return null;
+  const today = dayKey(new Date());
+  for (let i = 1; i <= 70; i++) { const k = addDays(today, i); if (isOccurrence(k, rule)) return k; }
+  return null;
+}
+
+/** Lesbare Regel, z. B. „jeden Donnerstag“, „alle 2 Wochen donnerstags“, „jeden 3. Donnerstag im Monat“. */
+export function ruleLabel(rule = testRule()) {
+  if (!rule || rule.repeat === 'none') return 'keine Wiederholung';
+  const a = parseDay(rule.anchor), wd = WD_LONG[a.getDay()];
+  if (rule.repeat === 'weekly') return `jeden ${wd}`;
+  if (rule.repeat === 'biweekly') return `alle 2 Wochen ${wd.toLowerCase()}s`;
+  const n = nthInMonth(a);
+  return `jeden ${n === 5 ? 'letzten' : n + '.'} ${wd} im Monat`;
 }
 
 /** Nächster anstehender Test: {date, days, units} oder null. */

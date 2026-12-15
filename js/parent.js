@@ -3,12 +3,13 @@ import { data, save, remove, newId, DEMO, load, resetDemo, flush, currentEmail, 
 import { icon } from './icons.js';
 import { OPERATOR } from './config.js';
 import { VERSION } from './version.js';
-import { wordStats, isWeak, isKnown, unitProgress, daily, sessionMs, streak, upcomingTest, nextTestDate, testWeekday, dueWords } from './stats.js';
+import { wordStats, isWeak, isKnown, unitProgress, daily, sessionMs, streak, upcomingTest, nextTestDate, testRule, ruleLabel, dueWords } from './stats.js';
+import { testDialog, ruleChange } from './testdate.js';
 import { parseVocab, detectFormat, norm, cleanScan } from './check.js';
 import { passwordDialog, logoutDialog } from './account.js';
 import { installButton, bindInstall } from './install.js';
 import { hasOperator } from './privacy.js';
-import { $, $$, esc, fmtDay, fmtTime, fmtDuration, isoWeek, dialog, toast, weekday, fmtTestDay, dayKey, WD_LONG } from './util.js';
+import { $, $$, esc, fmtDay, fmtTime, fmtDuration, isoWeek, dialog, toast, weekday, fmtTestDay, dayKey } from './util.js';
 
 const MODE_LABEL = { card: 'Karteikarten', mc: 'Multiple Choice', type: 'Eintippen', mix: 'Mix', memory: 'Memory', scramble: 'Buchstabensalat' };
 
@@ -170,10 +171,12 @@ export function renderUnits(app) {
     <div class="empty"><p class="big">📚</p><p>Noch keine Bereiche. Legen Sie den ersten an, z. B. für die Vokabeln dieser Woche.</p></div>`}
   `);
   $('#new', app).addEventListener('click', async () => {
-    const r = await dialog({ title: 'Neuer Bereich', fields: [{ name: 'name', label: 'Name', value: `Woche ${isoWeek()} – ` }, { name: 'test', label: 'Vokabeltest am (leer lassen, wenn keiner)', type: 'date', value: nextTestDate() || '' }], ok: 'Anlegen' });
+    const r = await testDialog({ title: 'Neuer Bereich', name: `Woche ${isoWeek()} – `, date: nextTestDate() || '' });
     if (!r || !r.name) return;
     const id = newId();
-    save('units', { id, name: r.name, test_date: r.test || null });
+    const rc = ruleChange(r);
+    if (rc) save('settings', rc);
+    save('units', { id, name: r.name, test_date: r.date });
     location.hash = `#/eltern/bereich/${id}/import`;
   });
 }
@@ -208,8 +211,12 @@ export function renderUnit(app, id) {
   `);
 
   $('#testDate', app).addEventListener('click', async () => {
-    const r = await dialog({ title: 'Vokabeltest', text: 'An diesem Tag wird der Bereich in der Lernansicht hervorgehoben. Leer lassen, wenn es keinen Test gibt.', fields: [{ name: 'test', label: 'Datum', type: 'date', value: unit.test_date || nextTestDate() || '' }], ok: 'Speichern' });
-    if (r) { save('units', { ...unit, test_date: r.test || null }); renderUnit(app, id); }
+    const r = await testDialog({ title: `Vokabeltest: ${unit.name}`, date: unit.test_date || nextTestDate() || '' });
+    if (!r) return;
+    const rc = ruleChange(r);
+    if (rc) save('settings', rc);
+    save('units', { ...unit, test_date: r.date });
+    renderUnit(app, id);
   });
   $('#rename', app).addEventListener('click', async () => {
     const r = await dialog({ title: 'Bereich umbenennen', fields: [{ name: 'name', label: 'Name', value: unit.name }], ok: 'Speichern' });
@@ -370,9 +377,9 @@ export function renderSettings(app) {
       <h2>Lernen</h2>
       <label class="field"><span>Vorname des Kindes (für die Begrüßung, optional)</span>
         <input id="name" value="${esc(s.child_name || '')}" autocomplete="off"></label>
-      <label class="field"><span>Vokabeltest in der Schule ist immer am</span>
-        <select id="testDay">${[1, 2, 3, 4, 5, 0].map(d => `<option value="${d}" ${testWeekday() === d ? 'selected' : ''}>${d ? WD_LONG[d] : 'kein fester Tag'}</option>`).join('')}</select></label>
-      <p class="muted small">Neue Bereiche bekommen automatisch den nächsten Testtag. Jeder Termin lässt sich im Bereich ändern, z. B. in den Ferien.</p>
+      <div class="field"><span>Vokabeltest in der Schule</span>
+        <div class="rule-line">${icon('calendar')} <strong id="ruleTxt">${testRule().repeat === 'none' ? 'Keine Wiederholung' : ruleLabel().replace(/^./, c => c.toUpperCase())}</strong> <button type="button" class="link" id="rule">ändern</button></div></div>
+      <p class="muted small">Neue Bereiche bekommen automatisch den nächsten Termin. Einzelne Termine lassen sich im Bereich verschieben, z. B. wegen Ferien.</p>
       <label class="check-line"><input type="checkbox" id="tol" ${s.typo_tolerance !== false ? 'checked' : ''}>
         Kleine Tippfehler beim Schreiben als richtig werten (das Kind sieht trotzdem die richtige Schreibweise)</label>
       <div class="row end"><button class="btn primary" id="saveS">Speichern</button></div>
@@ -406,7 +413,16 @@ export function renderSettings(app) {
   `);
 
   $('#saveS', app).addEventListener('click', () => {
-    save('settings', { child_name: $('#name', app).value.trim() || null, typo_tolerance: $('#tol', app).checked, test_weekday: Number($('#testDay', app).value) });
+    save('settings', { child_name: $('#name', app).value.trim() || null, typo_tolerance: $('#tol', app).checked });
+    toast('Gespeichert ✓');
+  });
+  $('#rule', app).addEventListener('click', async () => {
+    const rule = testRule();
+    const r = await testDialog({ title: 'Wiederholung des Vokabeltests', ruleOnly: true, date: nextTestDate(rule) || '' });
+    const rc = ruleChange(r);
+    if (!rc) return;
+    save('settings', rc);
+    $('#ruleTxt', app).textContent = testRule().repeat === 'none' ? 'Keine Wiederholung' : ruleLabel().replace(/^./, c => c.toUpperCase());
     toast('Gespeichert ✓');
   });
   $('#reload', app).addEventListener('click', async () => { await flush(); await load(); toast('Daten neu geladen ✓'); });
