@@ -1,5 +1,5 @@
 // Beispieldaten für den Demo-Modus (ohne Supabase).
-import { uuid } from './util.js';
+import { uuid, dayKey } from './util.js';
 
 const UNITS = [
   ['Woche 48 – At school', [
@@ -20,10 +20,16 @@ const UNITS = [
 ];
 
 export function demoData() {
-  const data = { units: [], words: [], sessions: [], attempts: [], settings: { child_name: 'Lea', typo_tolerance: true } };
+  const data = { units: [], words: [], sessions: [], attempts: [], settings: { child_name: 'Lea', typo_tolerance: true, test_weekday: 4 } };
   const now = Date.now();
   UNITS.forEach(([name, words], ui) => {
     const unit = { id: uuid(), name, created_at: new Date(now - (UNITS.length - ui) * 7 * 864e5).toISOString() };
+    if (ui === UNITS.length - 1) {
+      // Neuester Bereich: Test am nächsten Donnerstag
+      const t = new Date(); t.setHours(12, 0, 0, 0);
+      do t.setDate(t.getDate() + 1); while (t.getDay() !== 4);
+      unit.test_date = dayKey(t);
+    }
     data.units.push(unit);
     for (const [en, de] of words) data.words.push({ id: uuid(), unit_id: unit.id, en, de, created_at: unit.created_at });
   });

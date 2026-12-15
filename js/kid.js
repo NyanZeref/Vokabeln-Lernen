@@ -1,18 +1,23 @@
 // Lernansicht für das Kind: Bereiche wählen, üben, Ergebnis.
 import { data, save, newId, currentEmail, DEMO } from './store.js';
-import { wordStats, isWeak, isKnown, unitProgress, weakWords, streak, todayCount, DAILY_GOAL } from './stats.js';
+import { wordStats, isWeak, isKnown, isDue, dueWords, unitProgress, weakWords, streak, todayCount, upcomingTest, DAILY_GOAL } from './stats.js';
+import { startGame, scrambleOk } from './games.js';
 import { checkAnswer } from './check.js';
 import { passwordDialog, logoutDialog } from './account.js';
 import { installButton, bindInstall } from './install.js';
 import { icon } from './icons.js';
 import { tone, vibrate, confetti, soundOn, setSound } from './fx.js';
-import { $, $$, esc, shuffle, pick, nowIso, speak, fmtDuration, dialog } from './util.js';
+import { $, $$, esc, shuffle, pick, nowIso, speak, fmtDuration, dialog, fmtTestDay, dayKey } from './util.js';
 
 const MODES = {
   card: { icon: 'cards', label: 'Karteikarten', sub: 'Umdrehen und selbst prüfen' },
   mc: { icon: 'choice', label: 'Auswählen', sub: 'Vier Antworten zur Wahl' },
   type: { icon: 'keyboard', label: 'Schreiben', sub: 'Das Wort selbst eintippen' },
   mix: { icon: 'shuffle', label: 'Mix', sub: 'Alles bunt gemischt' },
+};
+const GAMES = {
+  memory: { icon: 'grid', label: 'Memory', sub: 'Paare finden' },
+  scramble: { icon: 'letters', label: 'Buchstabensalat', sub: 'Wörter zusammensetzen' },
 };
 const DIRS = { 'en-de': 'Englisch → Deutsch', 'de-en': 'Deutsch → Englisch', mix: 'Gemischt' };
 const UNIT_COLORS = ['#5b4cf5', '#0ea5a4', '#f59e0b', '#ec4899', '#3b82f6', '#22a35a', '#f97316', '#8b5cf6'];
@@ -25,7 +30,7 @@ const savePrefs = () => {
 prefs.dir ||= 'en-de';
 prefs.size ||= '20';
 
-let selection = null; // Set von unit-ids bzw. 'weak'
+let selection = null; // Set von unit-ids bzw. 'weak' / 'due'
 let showAllUnits = false;
 let round = null;
 
@@ -47,9 +52,18 @@ export function renderHome(app) {
   const stats = wordStats();
   const units = sortedUnits();
   const weak = weakWords(stats);
-  if (!selection) selection = new Set(units[0] ? [units[0].id] : []);
-  for (const id of [...selection]) if (id !== 'weak' && !data.units.some(u => u.id === id)) selection.delete(id);
+  const due = dueWords(stats);
+  const test = upcomingTest();
+  const testSoon = test && test.days <= 7 ? test : null;
+  // Vorauswahl: Bereich des nächsten Tests, sonst die fälligen Wörter, sonst der neueste Bereich.
+  if (!selection) {
+    selection = new Set(testSoon ? testSoon.units.map(u => u.id) : due.length ? ['due'] : units[0] ? [units[0].id] : []);
+  }
+  for (const id of [...selection]) if (id !== 'weak' && id !== 'due' && !data.units.some(u => u.id === id)) selection.delete(id);
   if (!weak.length) selection.delete('weak');
+  if (!due.length) selection.delete('due');
+  const testProg = testSoon ? testSoon.units.reduce((a, u) => { const p = unitProgress(u.id, stats); return { known: a.known + p.known, total: a.total + p.total }; }, { known: 0, total: 0 }) : null;
+  const today0 = dayKey(new Date());
 
   const name = data.settings.child_name;
   const s = streak();
@@ -75,12 +89,29 @@ export function renderHome(app) {
         <div class="stat"><span class="stat-ico star">${icon('star')}</span><div><strong>${known}</strong><small>Wörter sitzen</small></div></div>
       </div>
     </header>
+    ${testSoon ? `
+    <section class="test-banner ${testSoon.days === 0 ? 'today' : ''}">
+      <span class="tb-ico">${icon('calendar')}</span>
+      <div class="tb-body">
+        <strong>${testSoon.days === 0 ? 'Heute ist Vokabeltest – viel Erfolg!' : testSoon.days === 1 ? 'Morgen ist Vokabeltest!' : `Vokabeltest in ${testSoon.days} Tagen`}</strong>
+        <small>${testSoon.days > 1 ? fmtTestDay(testSoon.date) + ' · ' : ''}${esc(testSoon.units.map(u => u.name).join(', '))} · ${testProg.known} von ${testProg.total} Wörtern sitzen</small>
+        <span class="bar"><span style="width:${testProg.total ? Math.round((testProg.known / testProg.total) * 100) : 0}%"></span></span>
+      </div>
+      <button class="btn primary" id="testGo">Üben</button>
+    </section>` : ''}
     ${preview() ? `<p class="note">${icon('info')} Vorschau mit dem Elternkonto: So sieht es Ihr Kind. Übungsergebnisse werden hier nicht gespeichert.</p>` : ''}
 
     ${units.length ? `
     <section>
       <div class="sec-head"><h2>Was möchtest du lernen?</h2><span class="muted small">Tippe einen oder mehrere an</span></div>
       <div class="unit-grid">
+        ${due.length ? `
+          <button class="unit-card due ${selection.has('due') ? 'sel' : ''}" data-unit="due" style="--c:#0284c7">
+            <span class="u-ico">${icon('refresh')}</span>
+            <span class="u-body"><strong>Heute wiederholen</strong>
+            <small>${due.length} ${due.length === 1 ? 'Wort ist' : 'Wörter sind'} wieder dran</small></span>
+            <span class="check">${icon('check')}</span>
+          </button>` : ''}
         ${weak.length ? `
           <button class="unit-card weak ${selection.has('weak') ? 'sel' : ''}" data-unit="weak" style="--c:#e0566b">
             <span class="u-ico">${icon('target')}</span>
@@ -95,7 +126,7 @@ export function renderHome(app) {
           <button class="unit-card ${selection.has(u.id) ? 'sel' : ''}" data-unit="${u.id}" style="--c:${UNIT_COLORS[(units.length - 1 - units.indexOf(u)) % UNIT_COLORS.length]}">
             <span class="u-ico">${icon('book')}</span>
             <span class="u-body"><strong>${esc(u.name)}</strong>
-            <small>${p.total} Wörter · ${pct === 100 ? 'alles sitzt!' : `${p.known} sitzen`}</small>
+            <small>${p.total} Wörter · ${pct === 100 ? 'alles sitzt!' : `${p.known} sitzen`}${u.test_date && u.test_date >= today0 ? ` · <b class="test-chip">Test ${fmtTestDay(u.test_date, false)}</b>` : ''}</small>
             <span class="bar"><span style="width:${pct}%"></span></span></span>
             <span class="check">${icon('check')}</span>
           </button>`;
@@ -105,7 +136,7 @@ export function renderHome(app) {
     </section>
 
     <section>
-      <div class="sec-head"><h2>Wie möchtest du lernen?</h2></div>
+      <div class="sec-head" id="modes"><h2>Wie möchtest du lernen?</h2></div>
       <div class="options">
         <div class="seg" role="radiogroup" aria-label="Richtung">
           ${Object.entries(DIRS).map(([k, v]) => `<button data-dir="${k}" class="${prefs.dir === k ? 'on' : ''}" role="radio" aria-checked="${prefs.dir === k}">${v}</button>`).join('')}
@@ -118,6 +149,18 @@ export function renderHome(app) {
       <div class="mode-grid">
         ${Object.entries(MODES).map(([k, m]) => `
           <button class="mode-btn m-${k}" data-mode="${k}">
+            <span class="m-ico">${icon(m.icon)}</span>
+            <span class="m-txt"><strong>${m.label}</strong><small>${m.sub}</small></span>
+            <span class="m-go">${icon('arrow')}</span>
+          </button>`).join('')}
+      </div>
+    </section>
+
+    <section>
+      <div class="sec-head"><h2>Spielen</h2><span class="muted small">mit den gewählten Wörtern</span></div>
+      <div class="game-grid">
+        ${Object.entries(GAMES).map(([k, m]) => `
+          <button class="mode-btn g-${k}" data-game="${k}">
             <span class="m-ico">${icon(m.icon)}</span>
             <span class="m-txt"><strong>${m.label}</strong><small>${m.sub}</small></span>
             <span class="m-go">${icon('arrow')}</span>
@@ -155,35 +198,51 @@ export function renderHome(app) {
   }));
   segs('dir', 'dir');
   segs('size', 'size');
+  const currentSel = () => ({ unitIds: [...selection].filter(x => x !== 'weak' && x !== 'due'), weak: selection.has('weak'), due: selection.has('due') });
+  const needSel = () => { if (selection.size) return false; dialog({ title: 'Erst einen Bereich wählen', text: 'Tippe oben auf mindestens einen Bereich.', cancel: null }); return true; };
   $$('[data-mode]', app).forEach(b => b.addEventListener('click', () => {
-    if (!selection.size) return dialog({ title: 'Erst einen Bereich wählen', text: 'Tippe oben auf mindestens einen Bereich.', cancel: null });
-    startRound({ unitIds: [...selection].filter(x => x !== 'weak'), weak: selection.has('weak') }, b.dataset.mode);
+    if (needSel()) return;
+    startRound(currentSel(), b.dataset.mode);
   }));
+  $$('[data-game]', app).forEach(b => b.addEventListener('click', () => {
+    if (needSel()) return;
+    const kind = b.dataset.game;
+    const sel = currentSel();
+    const words = selectPool(sel, kind === 'memory' ? 6 : 10, kind === 'scramble' ? scrambleOk : null);
+    if (!words) return;
+    startGame(kind, words, { unitNames: selName(sel), preview: preview() });
+  }));
+  $('#testGo', app)?.addEventListener('click', () => {
+    selection = new Set(testSoon.units.map(u => u.id));
+    renderHome(app);
+    $('#modes', app)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
 }
 
 // ---------------------------------------------------------------- Runde
 
-function startRound(sel, mode, wordIds = null) {
-  const stats = wordStats();
-  let pool;
-  if (wordIds) pool = data.words.filter(w => wordIds.includes(w.id));
-  else {
-    const ids = new Set();
-    for (const w of data.words) {
-      if (sel.unitIds.includes(w.unit_id) || (sel.weak && isWeak(stats.get(w.id)))) ids.add(w.id);
-    }
-    pool = data.words.filter(w => ids.has(w.id));
-  }
-  if (!pool.length) return dialog({ title: 'Keine Wörter', text: 'In diesem Bereich sind noch keine Vokabeln.', cancel: null });
+const selName = sel => [sel.due ? 'Wiederholung' : null, sel.weak ? 'Fehlerwörter' : null, ...sel.unitIds.map(id => data.units.find(u => u.id === id)?.name)].filter(Boolean).join(', ');
 
-  const size = prefs.size === 'all' || wordIds ? Infinity : Number(prefs.size);
+/** Wörter für eine Runde oder ein Spiel: Fehler zuerst, dann fällige, neue, unsichere, sichere. */
+function selectPool(sel, size, filter = null) {
+  const stats = wordStats();
+  let pool = data.words.filter(w => (sel.unitIds.includes(w.unit_id) || (sel.weak && isWeak(stats.get(w.id))) || (sel.due && isDue(stats.get(w.id)))) && (!filter || filter(w)));
+  if (!pool.length) { dialog({ title: 'Keine Wörter', text: 'In der Auswahl sind noch keine passenden Vokabeln.', cancel: null }); return null; }
   if (pool.length > size) {
     const prio = w => {
       const s = stats.get(w.id);
-      return isWeak(s) ? 0 : !s ? 1 : !isKnown(s) ? 2 : 3;
+      return isWeak(s) ? 0 : isDue(s) ? 1 : !s ? 2 : !isKnown(s) ? 3 : 4;
     };
     pool = pool.map(w => ({ w, k: prio(w) + Math.random() })).sort((a, b) => a.k - b.k).slice(0, size).map(x => x.w);
   }
+  return pool;
+}
+
+function startRound(sel, mode, wordIds = null) {
+  let pool;
+  if (wordIds) pool = data.words.filter(w => wordIds.includes(w.id));
+  else pool = selectPool(sel, prefs.size === 'all' ? Infinity : Number(prefs.size));
+  if (!pool || !pool.length) return;
 
   const canMc = data.words.length >= 2;
   const items = shuffle(pool).map(word => {
@@ -192,8 +251,7 @@ function startRound(sel, mode, wordIds = null) {
     return { word, mode: m, dir: prefs.dir === 'mix' ? pick(['en-de', 'de-en']) : prefs.dir };
   });
 
-  const unitNames = wordIds ? 'Fehler wiederholen'
-    : [sel.weak ? 'Fehlerwörter' : null, ...sel.unitIds.map(id => data.units.find(u => u.id === id)?.name)].filter(Boolean).join(', ');
+  const unitNames = wordIds ? 'Fehler wiederholen' : selName(sel);
 
   round = {
     id: newId(), mode, dir: prefs.dir, unitNames, queue: items, total: items.length,

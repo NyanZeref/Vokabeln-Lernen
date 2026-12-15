@@ -24,7 +24,7 @@ export function renderPrivacy(app) {
       <h2>2. Welche Daten verarbeitet werden</h2>
       <ul>
         <li><strong>Konto:</strong> E-Mail-Adresse und Passwort. Das Passwort wird nur verschlüsselt (als Hash) gespeichert und ist für niemanden lesbar.</li>
-        <li><strong>Lerninhalte:</strong> die von den Eltern angelegten Bereiche und Vokabeln.</li>
+        <li><strong>Lerninhalte:</strong> die von den Eltern angelegten Bereiche (mit optionalem Testtermin) und Vokabeln.</li>
         <li><strong>Lernergebnisse:</strong> pro Antwort das Wort, richtig oder falsch, die Lernart, die eingegebene Antwort und der Zeitpunkt; pro Lerneinheit Beginn, Ende und Anzahl richtiger und falscher Antworten.</li>
         <li><strong>Einstellungen:</strong> optional der Vorname des Kindes (nur für die Begrüßung) und die Tippfehler-Einstellung.</li>
         <li><strong>Technische Daten:</strong> Beim Aufruf verarbeiten die Server-Anbieter (siehe Nr. 4) zwangsläufig die IP-Adresse und Zeitpunkt des Zugriffs in Protokolldateien.</li>

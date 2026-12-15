@@ -92,6 +92,10 @@ alter table public.words    alter column family_id set default public.my_family(
 alter table public.sessions alter column family_id set default public.my_family();
 alter table public.attempts alter column family_id set default public.my_family();
 
+-- Testtermin je Bereich und fester Testtag der Familie (1 = Montag … 5 = Freitag, 0 = keiner, leer = Donnerstag).
+alter table public.units           add column if not exists test_date date;
+alter table public.family_settings add column if not exists test_weekday smallint;
+
 -- Alte Einstellungstabelle aus der ersten Version (PIN) wird nicht mehr gebraucht.
 drop table if exists public.settings;
 

@@ -1,5 +1,6 @@
 import * as store from './store.js';
 import { renderHome, renderLearn, inRound } from './kid.js';
+import { renderGame, inGame } from './games.js';
 import { renderOverview, renderUnits, renderUnit, renderImport, renderSettings, hasUnsavedWork } from './parent.js';
 import { renderPrivacy } from './privacy.js';
 import { icon } from './icons.js';
@@ -17,6 +18,7 @@ function route() {
   if (parts[0] === 'datenschutz') return renderPrivacy(app);
   if (!loggedIn) return renderLogin();
   if (parts[0] === 'lernen') return renderLearn(app);
+  if (parts[0] === 'spiel') return renderGame(app);
   if (!store.data.role) return renderNoFamily();
   if (parts[0] === 'eltern') {
     // Elternbereich nur für das Elternkonto (die Datenbank verweigert Kindern ohnehin jede Änderung).
@@ -94,7 +96,7 @@ function updateStatus() {
 // gerade nichts verloren gehen kann (keine Lernrunde, kein offenes Formular).
 let swReg = null;
 let updateReady = false;
-const safeToReload = () => !inRound() && !hasUnsavedWork()
+const safeToReload = () => !inRound() && !inGame() && !hasUnsavedWork()
   && !document.querySelector('.overlay, input:focus, textarea:focus')
   && !(location.hash || '').includes('/bereich/');
 function reloadIfReady() {
@@ -126,7 +128,7 @@ async function start() {
       if (document.visibilityState !== 'visible') return;
       swReg?.update().catch(() => {});
       reloadIfReady();
-      if (inRound() || document.querySelector('.overlay, input:focus, textarea:focus')) return;
+      if (inRound() || inGame() || document.querySelector('.overlay, input:focus, textarea:focus')) return;
       const h = location.hash || '#/';
       if (!['#/', '#', '#/eltern', '#/eltern/vokabeln'].includes(h)) return;
       await store.load();

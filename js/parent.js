@@ -3,14 +3,14 @@ import { data, save, remove, newId, DEMO, load, resetDemo, flush, currentEmail, 
 import { icon } from './icons.js';
 import { OPERATOR } from './config.js';
 import { VERSION } from './version.js';
-import { wordStats, isWeak, unitProgress, daily, sessionMs, streak } from './stats.js';
+import { wordStats, isWeak, isKnown, unitProgress, daily, sessionMs, streak, upcomingTest, nextTestDate, testWeekday, dueWords } from './stats.js';
 import { parseVocab, detectFormat, norm, cleanScan } from './check.js';
 import { passwordDialog, logoutDialog } from './account.js';
 import { installButton, bindInstall } from './install.js';
 import { hasOperator } from './privacy.js';
-import { $, $$, esc, fmtDay, fmtTime, fmtDuration, isoWeek, dialog, toast, weekday } from './util.js';
+import { $, $$, esc, fmtDay, fmtTime, fmtDuration, isoWeek, dialog, toast, weekday, fmtTestDay, dayKey, WD_LONG } from './util.js';
 
-const MODE_LABEL = { card: 'Karteikarten', mc: 'Multiple Choice', type: 'Eintippen', mix: 'Mix' };
+const MODE_LABEL = { card: 'Karteikarten', mc: 'Multiple Choice', type: 'Eintippen', mix: 'Mix', memory: 'Memory', scramble: 'Buchstabensalat' };
 
 const sortedUnits = () => [...data.units].sort((a, b) => (a.created_at < b.created_at ? 1 : -1));
 const unitName = id => data.units.find(u => u.id === id)?.name ?? '–';
@@ -52,10 +52,29 @@ export function renderOverview(app) {
     .sort((a, b) => b.s.wrong - a.s.wrong || b.s.wrong / b.s.total - a.s.wrong / a.s.total)
     .slice(0, 12);
   const st = streak();
+  const test = upcomingTest();
+  const due = dueWords(stats).length;
+  let testHtml = '';
+  if (test) {
+    const tw = data.words.filter(w => test.units.some(u => u.id === w.unit_id));
+    const known = tw.filter(w => isKnown(stats.get(w.id)));
+    const open = tw.filter(w => !isKnown(stats.get(w.id)));
+    const never = tw.filter(w => !stats.get(w.id)).length;
+    const last = data.attempts.filter(a => test.units.some(u => u.id === a.unit_id)).reduce((m, a) => (a.created_at > m ? a.created_at : m), '');
+    const pct = tw.length ? Math.round((known.length / tw.length) * 100) : 0;
+    testHtml = `
+    <section class="panel test-panel">
+      <div class="panel-head"><h2>${icon('calendar')} Nächster Vokabeltest: ${fmtTestDay(test.date)}${test.days > 1 ? ` <span class="muted">(in ${test.days} Tagen)</span>` : ''}</h2></div>
+      <p><strong>${esc(test.units.map(u => u.name).join(', '))}</strong> · ${known.length} von ${tw.length} Wörtern sitzen${never ? ` · ${never} noch nie geübt` : ''} · ${last ? `zuletzt geübt ${fmtDay(last)}` : 'noch nicht geübt'}</p>
+      <div class="meter" role="img" aria-label="${pct} Prozent sitzen"><span style="width:${pct}%"></span><em>${pct} %</em></div>
+      ${open.length && open.length <= 15 ? `<p class="muted small">Noch nicht sicher: ${open.map(w => esc(w.en)).join(', ')}</p>` : ''}
+    </section>`;
+  }
 
   shell(app, 'overview', `
+    ${testHtml}
     <div class="kpis">
-      <div class="kpi"><span class="k-ico c1">${icon('clock')}</span><div><span>Zuletzt geübt</span><strong>${lastAtt ? `${fmtDay(lastAtt)}, ${fmtTime(lastAtt)}` : 'noch nie'}</strong><em>${st > 1 ? `${st} Tage in Folge` : '&nbsp;'}</em></div></div>
+      <div class="kpi"><span class="k-ico c1">${icon('clock')}</span><div><span>Zuletzt geübt</span><strong>${lastAtt ? `${fmtDay(lastAtt)}, ${fmtTime(lastAtt)}` : 'noch nie'}</strong><em>${st > 1 ? `${st} Tage in Folge` : due ? `${due} Wörter heute zum Wiederholen` : '&nbsp;'}</em></div></div>
       <div class="kpi"><span class="k-ico c2">${icon('flame')}</span><div><span>Letzte 7 Tage</span><strong>an ${weekDays} ${weekDays === 1 ? 'Tag' : 'Tagen'}</strong><em>${fmtDuration(weekMs)} insgesamt</em></div></div>
       <div class="kpi"><span class="k-ico c3">${icon('check')}</span><div><span>Antworten (7 Tage)</span><strong>${weekC + weekW}</strong><em>${weekC} richtig · ${weekW} falsch</em></div></div>
       <div class="kpi"><span class="k-ico c4">${icon('target')}</span><div><span>Fehlerquote (7 Tage)</span><strong>${rate === null ? '–' : rate + ' %'}</strong><em>${rate === null ? 'noch keine Antworten' : rate <= 15 ? 'sehr gut' : rate <= 35 ? 'in Ordnung' : 'braucht noch Übung'}</em></div></div>
@@ -144,17 +163,17 @@ export function renderUnits(app) {
       return `
       <a class="list-item" href="#/eltern/bereich/${u.id}"><span class="u-ico small">${icon('book')}</span>
         <div><strong>${esc(u.name)}</strong>
-        <div class="muted small">${p.total} Wörter · ${p.known} sitzen · ${atts.length ? `${atts.length} Antworten, ${Math.round((wrong / atts.length) * 100)} % falsch` : 'noch nicht geübt'}</div></div>
+        <div class="muted small">${u.test_date ? `<b class="test-chip ${u.test_date < dayKey(new Date()) ? 'past' : ''}">Test ${fmtTestDay(u.test_date, false)}</b> · ` : ''}${p.total} Wörter · ${p.known} sitzen · ${atts.length ? `${atts.length} Antworten, ${Math.round((wrong / atts.length) * 100)} % falsch` : 'noch nicht geübt'}</div></div>
         <span class="chev">${icon('arrow')}</span>
       </a>`;
     }).join('')}</div>` : `
     <div class="empty"><p class="big">📚</p><p>Noch keine Bereiche. Legen Sie den ersten an, z. B. für die Vokabeln dieser Woche.</p></div>`}
   `);
   $('#new', app).addEventListener('click', async () => {
-    const r = await dialog({ title: 'Neuer Bereich', fields: [{ name: 'name', label: 'Name', value: `Woche ${isoWeek()} – ` }], ok: 'Anlegen' });
+    const r = await dialog({ title: 'Neuer Bereich', fields: [{ name: 'name', label: 'Name', value: `Woche ${isoWeek()} – ` }, { name: 'test', label: 'Vokabeltest am (leer lassen, wenn keiner)', type: 'date', value: nextTestDate() || '' }], ok: 'Anlegen' });
     if (!r || !r.name) return;
     const id = newId();
-    save('units', { id, name: r.name });
+    save('units', { id, name: r.name, test_date: r.test || null });
     location.hash = `#/eltern/bereich/${id}/import`;
   });
 }
@@ -171,6 +190,8 @@ export function renderUnit(app, id) {
       <h2 class="unit-title">${esc(unit.name)} <button class="icon-btn small" id="rename" aria-label="Umbenennen">${icon('edit')}</button></h2>
       <a class="btn primary" href="#/eltern/bereich/${id}/import">${icon('plus')} Vokabeln hinzufügen</a>
     </div>
+    <p class="test-line">${icon('calendar')} ${unit.test_date ? `Vokabeltest: <strong>${fmtTestDay(unit.test_date)}</strong>${unit.test_date < dayKey(new Date()) ? ' <span class="muted">(vorbei)</span>' : ''}` : '<span class="muted">Kein Testtermin</span>'}
+      <button class="link" id="testDate">${unit.test_date ? 'ändern' : 'festlegen'}</button></p>
     ${words.length ? `
     <table class="tbl words">
       <thead><tr><th>Englisch</th><th>Deutsch</th><th class="num">Ergebnis</th><th></th></tr></thead>
@@ -186,6 +207,10 @@ export function renderUnit(app, id) {
     <div class="danger-zone"><button class="btn danger-ghost" id="delUnit">${icon('trash')} Bereich löschen</button></div>
   `);
 
+  $('#testDate', app).addEventListener('click', async () => {
+    const r = await dialog({ title: 'Vokabeltest', text: 'An diesem Tag wird der Bereich in der Lernansicht hervorgehoben. Leer lassen, wenn es keinen Test gibt.', fields: [{ name: 'test', label: 'Datum', type: 'date', value: unit.test_date || nextTestDate() || '' }], ok: 'Speichern' });
+    if (r) { save('units', { ...unit, test_date: r.test || null }); renderUnit(app, id); }
+  });
   $('#rename', app).addEventListener('click', async () => {
     const r = await dialog({ title: 'Bereich umbenennen', fields: [{ name: 'name', label: 'Name', value: unit.name }], ok: 'Speichern' });
     if (r?.name) { save('units', { ...unit, name: r.name }); renderUnit(app, id); }
@@ -345,6 +370,9 @@ export function renderSettings(app) {
       <h2>Lernen</h2>
       <label class="field"><span>Vorname des Kindes (für die Begrüßung, optional)</span>
         <input id="name" value="${esc(s.child_name || '')}" autocomplete="off"></label>
+      <label class="field"><span>Vokabeltest in der Schule ist immer am</span>
+        <select id="testDay">${[1, 2, 3, 4, 5, 0].map(d => `<option value="${d}" ${testWeekday() === d ? 'selected' : ''}>${d ? WD_LONG[d] : 'kein fester Tag'}</option>`).join('')}</select></label>
+      <p class="muted small">Neue Bereiche bekommen automatisch den nächsten Testtag. Jeder Termin lässt sich im Bereich ändern, z. B. in den Ferien.</p>
       <label class="check-line"><input type="checkbox" id="tol" ${s.typo_tolerance !== false ? 'checked' : ''}>
         Kleine Tippfehler beim Schreiben als richtig werten (das Kind sieht trotzdem die richtige Schreibweise)</label>
       <div class="row end"><button class="btn primary" id="saveS">Speichern</button></div>
@@ -378,7 +406,7 @@ export function renderSettings(app) {
   `);
 
   $('#saveS', app).addEventListener('click', () => {
-    save('settings', { child_name: $('#name', app).value.trim() || null, typo_tolerance: $('#tol', app).checked });
+    save('settings', { child_name: $('#name', app).value.trim() || null, typo_tolerance: $('#tol', app).checked, test_weekday: Number($('#testDay', app).value) });
     toast('Gespeichert ✓');
   });
   $('#reload', app).addEventListener('click', async () => { await flush(); await load(); toast('Daten neu geladen ✓'); });

@@ -1,13 +1,13 @@
 // Service Worker: Netzwerk zuerst (immer neueste Version), ohne Netz aus dem Cache.
 // Daten-Anfragen an Supabase werden nie zwischengespeichert.
 // VERSION bei jeder Änderung erhöhen (tools/bump-version.mjs), damit Geräte das Update bemerken.
-const VERSION = '2026.12.14-6';
+const VERSION = '2026.12.15-1';
 const CACHE = 'vokabeln-' + VERSION;
 const SHELL = [
   './', 'index.html', 'css/style.css', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png',
   'fonts/nunito-latin.woff2', 'vendor/supabase.js',
   'js/main.js', 'js/store.js', 'js/kid.js', 'js/parent.js', 'js/stats.js', 'js/check.js', 'js/util.js',
-  'js/config.js', 'js/demo.js', 'js/account.js', 'js/icons.js', 'js/fx.js', 'js/privacy.js', 'js/version.js', 'js/install.js',
+  'js/config.js', 'js/demo.js', 'js/account.js', 'js/icons.js', 'js/fx.js', 'js/privacy.js', 'js/version.js', 'js/install.js', 'js/games.js',
 ];
 
 self.addEventListener('install', e => {

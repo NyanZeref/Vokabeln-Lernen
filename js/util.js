@@ -31,6 +31,31 @@ export function dayKey(d) {
 }
 
 const WD = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
+export const WD_LONG = ['Sonntag', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag'];
+
+/** 'YYYY-MM-DD' → Date (lokal, mittags, damit Zeitzonen nicht verrutschen). */
+export function parseDay(key) {
+  const [y, m, d] = String(key).slice(0, 10).split('-').map(Number);
+  return new Date(y, m - 1, d, 12);
+}
+
+export function addDays(key, n) {
+  const d = parseDay(key);
+  d.setDate(d.getDate() + n);
+  return dayKey(d);
+}
+
+/** Tage von heute bis key (0 = heute, negativ = vorbei). */
+export const daysUntil = key => Math.round((parseDay(key) - parseDay(dayKey(new Date()))) / 864e5);
+
+/** Testtag lesbar: „heute“, „morgen“ oder „Donnerstag, 18.12.“ */
+export function fmtTestDay(key, long = true) {
+  const n = daysUntil(key);
+  if (n === 0) return 'heute';
+  if (n === 1) return 'morgen';
+  const d = parseDay(key);
+  return `${(long ? WD_LONG : WD)[d.getDay()]}, ${d.getDate()}.${d.getMonth() + 1}.`;
+}
 export const weekday = d => WD[new Date(d).getDay()];
 
 export function fmtDay(iso) {
